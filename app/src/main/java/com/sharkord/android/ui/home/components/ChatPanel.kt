@@ -42,6 +42,7 @@ import com.sharkord.android.R
 import com.sharkord.android.data.model.Channel
 import com.sharkord.android.data.model.Emoji
 import com.sharkord.android.data.model.Message
+import com.sharkord.android.data.model.MessageAuthors
 import com.sharkord.android.data.model.Role
 import com.sharkord.android.data.model.User
 import com.sharkord.android.ui.home.ChatViewModel
@@ -80,7 +81,7 @@ fun ChatPanel(
     channelName: String,
     isDm: Boolean = false,
     dmUser: User? = null,
-    users: List<User>,
+    authors: MessageAuthors,
     roles: List<Role>,
     channels: List<Channel> = emptyList(),
     customEmojis: List<Emoji>,
@@ -94,6 +95,7 @@ fun ChatPanel(
     modifier: Modifier = Modifier,
     viewModel: ChatViewModel = viewModel(key = "chat_$channelId")
 ) {
+    val users = authors.users
     val context = LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboard.current
     val bgColor = SharkordTheme.colors.bgColor
@@ -469,7 +471,7 @@ fun ChatPanel(
                                 MessageItem(
                                     message = message,
                                     previousMessage = previousMessage,
-                                    users = users,
+                                    authors = authors,
                                     roles = roles,
                                     ownUserId = ownUserId,
                                     isHighlighted = message.id == playingHighlightId,
@@ -561,7 +563,7 @@ fun ChatPanel(
             // input Bar
             ChatInputBar(
                 channelName = channelName,
-                users = users,
+                authors = authors,
                 roles = roles,
                 channels = channels,
                 uiState = uiState,
@@ -720,7 +722,7 @@ fun ChatPanel(
             PinnedMessagesSheet(
                 isLoading = uiState.isLoadingPinned,
                 pinnedMessages = uiState.pinnedMessages,
-                users = users,
+                authors = authors,
                 onClose = { viewModel.setPinnedMessagesVisible(false) },
                 onUnpin = { viewModel.togglePin(it) }
             )

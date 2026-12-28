@@ -1,6 +1,8 @@
 package com.sharkord.android.data.network
 
 import android.content.Context
+import com.sharkord.android.data.model.ResolvedAuthor
+import com.sharkord.android.data.model.resolvePluginAvatarUrl
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,6 +64,10 @@ object SharkordClient {
 
     val currentUserId: Int?
         get() = webSocket.serverData.replayCache.firstOrNull()?.ownUserId
+
+    fun getAuthorAvatarUrl(author: ResolvedAuthor): String? =
+        if (author.pluginId != null) resolvePluginAvatarUrl(author.pluginAvatarUrl, currentServerUrl)
+        else getFileUrl(author.user?.avatar)
 
     fun getFileUrl(file: com.sharkord.android.data.model.FileInfo?): String? {
         if (file == null || file.name == null) return null

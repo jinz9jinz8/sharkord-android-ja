@@ -673,7 +673,7 @@ class ChatViewModel : ViewModel() {
             is ServerEvent.MessageReceived -> {
                 if (event.message.channelId != channelId) return
                 Log.d(TAG, "[EVENT] messages.onNew: id=${event.message.id}")
-                activeTypingUsers.remove(event.message.userId)
+                event.message.userId?.let { activeTypingUsers.remove(it) }
                 _uiState.update { state ->
                     if (state.messages.any { it.id == event.message.id }) return@update state
                     val newState = state.copy(
