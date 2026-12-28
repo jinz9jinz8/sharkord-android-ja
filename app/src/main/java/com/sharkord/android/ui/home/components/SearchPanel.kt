@@ -45,7 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import com.sharkord.android.R
-import com.sharkord.android.data.model.User
+import com.sharkord.android.data.model.MessageAuthors
 import com.sharkord.android.data.network.SharkordClient
 import com.sharkord.android.ui.components.AsyncImageState
 import com.sharkord.android.ui.components.rememberAsyncImageState
@@ -59,7 +59,7 @@ fun SearchPanel(
     searchQuery: String,
     isSearching: Boolean,
     searchResults: List<UnifiedSearchResult>?,
-    users: List<User>,
+    authors: MessageAuthors,
     onQueryChange: (String) -> Unit,
     onSearchTrigger: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -191,7 +191,7 @@ fun SearchPanel(
                         items(searchResults, key = { it.key }) { result ->
                             SearchResultItem(
                                 result = result,
-                                users = users,
+                                authors = authors,
                                 cardColor = cardColor,
                                 primaryText = primaryText,
                                 foregroundText = foregroundText,
@@ -216,7 +216,7 @@ fun SearchPanel(
 @Composable
 fun SearchResultItem(
     result: UnifiedSearchResult,
-    users: List<User>,
+    authors: MessageAuthors,
     cardColor: Color,
     primaryText: Color,
     foregroundText: Color,
@@ -234,7 +234,7 @@ fun SearchResultItem(
             when (result) {
                 is UnifiedMessageResult -> MessageResultContent(
                     result = result,
-                    users = users,
+                    authors = authors,
                     primaryText = primaryText,
                     foregroundText = foregroundText
                 )
@@ -251,12 +251,12 @@ fun SearchResultItem(
 @Composable
 private fun MessageResultContent(
     result: UnifiedMessageResult,
-    users: List<User>,
+    authors: MessageAuthors,
     primaryText: Color,
     foregroundText: Color
 ) {
     val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
-    val author = users.find { it.id == result.item.userId }
+    val author = authors.resolve(result.item)
     
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -287,7 +287,7 @@ private fun MessageResultContent(
                 .background(SharkordTheme.colors.cardColor),
             contentAlignment = Alignment.Center
         ) {
-            val avatarUrl = SharkordClient.getFileUrl(author?.avatar)
+            val avatarUrl = SharkordClient.getAuthorAvatarUrl(author)
             val avatarState = rememberAsyncImageState(avatarUrl)
             when (avatarState) {
                 is AsyncImageState.Success -> Image(
@@ -297,7 +297,7 @@ private fun MessageResultContent(
                     modifier = Modifier.fillMaxSize()
                 )
                 else -> Text(
-                    text = (author?.name ?: "?").take(1).uppercase(),
+                    text = (author.name ?: "?").take(1).uppercase(),
                     color = SharkordTheme.colors.foregroundText,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
@@ -309,7 +309,7 @@ private fun MessageResultContent(
         
         // author name
         Text(
-            text = author?.name ?: stringResource(R.string.settings_unknownValue),
+            text = author.labeledName ?: stringResource(R.string.settings_unknownValue),
             color = foregroundText,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp

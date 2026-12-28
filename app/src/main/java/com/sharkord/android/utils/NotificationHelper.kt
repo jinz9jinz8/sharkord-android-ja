@@ -13,6 +13,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.sharkord.android.MainActivity
 import com.sharkord.android.R
+import com.sharkord.android.data.model.JoinServerData
+import com.sharkord.android.data.model.Message
+import com.sharkord.android.data.model.MessageAuthors
 
 object NotificationHelper {
 
@@ -34,11 +37,9 @@ object NotificationHelper {
 
     fun showNewMessageNotification(
         context: Context,
-        channelId: Int,
-        senderName: String,
-        messageContent: String,
-        channelName: String? = null,
-        replyToName: String? = null
+        message: Message,
+        server: JoinServerData,
+        channelName: String?
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ActivityCompat.checkSelfPermission(
@@ -48,6 +49,13 @@ object NotificationHelper {
             ) {
                 return
             }
+        }
+
+        val channelId = message.channelId
+        val authors = MessageAuthors(server.users, server.pluginsMetadata)
+        val senderName = authors.resolve(message).labeledName ?: "Someone"
+        val replyToName = message.replyTo?.let {
+            if (it.userId == server.ownUserId) "you" else authors.resolve(it).labeledName
         }
 
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -77,7 +85,7 @@ object NotificationHelper {
             }
         }
 
-        val parsedMessageContent = androidx.core.text.HtmlCompat.fromHtml(messageContent, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT)
+        val parsedMessageContent = androidx.core.text.HtmlCompat.fromHtml(message.content, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT)
 
         val markAsReadIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = "com.sharkord.android.ACTION_MARK_AS_READ"

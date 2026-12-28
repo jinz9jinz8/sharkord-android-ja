@@ -50,6 +50,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sharkord.android.R
 import com.sharkord.android.data.model.Channel
+import com.sharkord.android.data.model.MessageAuthors
 import com.sharkord.android.data.network.SharkordClient
 import com.sharkord.android.ui.components.rememberAsyncImagePainter
 import com.sharkord.android.ui.components.rememberExtendedImageState
@@ -133,6 +134,9 @@ fun HomeScreen(
                 androidx.compose.animation.SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                     val sharedTransitionScope = this
                     val data = uiState.serverData!!
+                    val authors = remember(data.users, data.pluginsMetadata) {
+                        MessageAuthors(data.users, data.pluginsMetadata)
+                    }
 
                 val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
                 val density = LocalDensity.current
@@ -394,7 +398,7 @@ fun HomeScreen(
                                     channelName = displayName,
                                     isDm = isDm,
                                     dmUser = otherUser,
-                                    users = data.users,
+                                    authors = authors,
                                     roles = data.roles ?: emptyList(),
                                     channels = data.channels,
                                     customEmojis = data.emojis ?: emptyList(),
@@ -697,7 +701,7 @@ fun HomeScreen(
                                 channelName = displayName,
                                 isDm = isDm,
                                 dmUser = otherUser,
-                                users = data.users,
+                                authors = authors,
                                 roles = data.roles ?: emptyList(),
                                 channels = data.channels,
                                 customEmojis = data.emojis ?: emptyList(),
@@ -1343,7 +1347,7 @@ fun HomeScreen(
                         searchQuery = currentSearchQuery,
                         isSearching = currentIsSearching,
                         searchResults = currentSearchResults,
-                        users = data.users,
+                        authors = authors,
                         onQueryChange = { viewModel.setSearchQuery(it) },
                         onSearchTrigger = { viewModel.performSearch() },
                         onDismissRequest = { viewModel.dismissSearchSheet() },

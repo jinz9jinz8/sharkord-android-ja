@@ -527,19 +527,11 @@ class HomeViewModel : ViewModel() {
                             // fire a local notification if we aren't looking at this channel
                             if (SharkordClient.activeChannelId.value != event.message.channelId) {
                                 val channelName = channel?.name
-                                val senderName = data.users.find { it.id == event.message.userId }?.name ?: "Someone"
-                                val replyToUserId = event.message.replyTo?.userId
-                                val replyToName = if (replyToUserId != null) {
-                                    if (replyToUserId == data.ownUserId) "you" else data.users.find { it.id == replyToUserId }?.name
-                                } else null
-                                
                                 com.sharkord.android.utils.NotificationHelper.showNewMessageNotification(
                                     context = SharkordClient.applicationContext,
-                                    channelId = event.message.channelId,
-                                    senderName = senderName,
-                                    messageContent = event.message.content,
-                                    channelName = channelName,
-                                    replyToName = replyToName
+                                    message = event.message,
+                                    server = data,
+                                    channelName = channelName
                                 )
                             }
                         }

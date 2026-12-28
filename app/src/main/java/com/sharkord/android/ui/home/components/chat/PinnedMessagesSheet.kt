@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.text.HtmlCompat
 import com.sharkord.android.R
 import com.sharkord.android.data.model.Message
-import com.sharkord.android.data.model.User
+import com.sharkord.android.data.model.MessageAuthors
 import com.sharkord.android.data.network.SharkordClient
 import com.sharkord.android.ui.components.AsyncImageState
 import com.sharkord.android.ui.components.rememberAsyncImageState
@@ -35,7 +35,7 @@ import com.sharkord.android.ui.components.rememberAsyncImageState
 fun PinnedMessagesSheet(
     isLoading: Boolean,
     pinnedMessages: List<Message>,
-    users: List<User>,
+    authors: MessageAuthors,
     onClose: () -> Unit,
     onUnpin: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -104,7 +104,7 @@ fun PinnedMessagesSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val author = users.find { it.id == msg.userId }
+                                val author = authors.resolve(msg)
                                 
                                 Box(
                                     modifier = Modifier
@@ -113,7 +113,7 @@ fun PinnedMessagesSheet(
                                         .background(SharkordTheme.colors.cardColor),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    val avatarUrl = SharkordClient.getFileUrl(author?.avatar)
+                                    val avatarUrl = SharkordClient.getAuthorAvatarUrl(author)
                                     val avatarState = rememberAsyncImageState(avatarUrl)
                                     when (avatarState) {
                                         is AsyncImageState.Success -> Image(
@@ -128,8 +128,8 @@ fun PinnedMessagesSheet(
                                             strokeWidth = 2.dp
                                         )
                                         else -> {
-                                            val initials = getInitials(author?.name ?: "?")
-                                            val bgColor = getUsernameColor(author?.name ?: "?")
+                                            val initials = getInitials(author.name ?: "?")
+                                            val bgColor = getUsernameColor(author.name ?: "?")
                                             Box(
                                                 modifier = Modifier.fillMaxSize().background(bgColor),
                                                 contentAlignment = Alignment.Center
@@ -148,7 +148,7 @@ fun PinnedMessagesSheet(
                                 Spacer(modifier = Modifier.width(10.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val authorName = author?.name ?: "Unknown"
+                                    val authorName = author.labeledName ?: "Unknown"
                                     Text(text = authorName, color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(2.dp))
                                     val pinPlain = remember(msg.content) {

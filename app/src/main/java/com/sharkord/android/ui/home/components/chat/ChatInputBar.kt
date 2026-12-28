@@ -70,7 +70,7 @@ import androidx.compose.foundation.lazy.items
 import com.sharkord.android.R
 import com.sharkord.android.data.model.Channel
 import com.sharkord.android.data.model.Role
-import com.sharkord.android.data.model.User
+import com.sharkord.android.data.model.MessageAuthors
 import com.sharkord.android.ui.components.AsyncImageState
 import com.sharkord.android.ui.components.rememberAsyncImageState
 import com.sharkord.android.ui.home.ChatUiState
@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatInputBar(
     channelName: String,
-    users: List<User>,
+    authors: MessageAuthors,
     roles: List<Role> = emptyList(),
     channels: List<Channel> = emptyList(),
     uiState: ChatUiState,
@@ -97,6 +97,7 @@ fun ChatInputBar(
     onToggleEmojiPicker: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val users = authors.users
     val context = LocalContext.current
     val cardColor = SharkordTheme.colors.cardColor
     val textPrimary = SharkordTheme.colors.primaryText
@@ -520,7 +521,7 @@ fun ChatInputBar(
         ) {
             val target = uiState.replyTarget
             if (target != null) {
-                val replyAuthor = users.find { it.id == target.userId }
+                val replyAuthor = authors.resolve(target)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -531,7 +532,7 @@ fun ChatInputBar(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val avatarUrl = com.sharkord.android.data.network.SharkordClient.getFileUrl(replyAuthor?.avatar)
+                    val avatarUrl = com.sharkord.android.data.network.SharkordClient.getAuthorAvatarUrl(replyAuthor)
                     val avatarPainter = com.sharkord.android.ui.components.rememberAsyncImagePainter(avatarUrl, fallbackResourceId = null)
                     
                     Box(
@@ -550,7 +551,7 @@ fun ChatInputBar(
                             )
                         } else {
                             Text(
-                                text = replyAuthor?.name?.take(1)?.uppercase() ?: "?",
+                                text = replyAuthor.name?.take(1)?.uppercase() ?: "?",
                                 color = SharkordTheme.colors.foregroundText,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
@@ -562,7 +563,7 @@ fun ChatInputBar(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(id = R.string.common_replyingTo, replyAuthor?.name ?: "Unknown"),
+                            text = stringResource(id = R.string.common_replyingTo, replyAuthor.labeledName ?: "Unknown"),
                             color = textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
