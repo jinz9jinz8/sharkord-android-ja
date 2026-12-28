@@ -36,8 +36,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.HtmlCompat
 import com.sharkord.android.data.model.Message
+import com.sharkord.android.data.model.MessageAuthors
 import com.sharkord.android.data.model.Role
 import com.sharkord.android.data.model.User
+import com.sharkord.android.data.model.hasSameAuthorAs
 import com.sharkord.android.data.network.ConnectionState
 import com.sharkord.android.data.network.SharkordClient
 import com.sharkord.android.ui.components.AsyncImageState
@@ -140,7 +142,7 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendSegmentWithMe
 fun MessageItem(
     message: Message,
     previousMessage: Message?,
-    users: List<User>,
+    authors: MessageAuthors,
     roles: List<Role>,
     ownUserId: Int,
     isHighlighted: Boolean = false,
@@ -161,18 +163,21 @@ fun MessageItem(
     val textSecondary = SharkordTheme.colors.primaryText.copy(alpha = 0.5f)
     val textMuted = SharkordTheme.colors.primaryText.copy(alpha = 0.5f)
 
-    val author = users.find { it.id == message.userId }
+    val users = authors.users
+    val author = authors.resolve(message)
+    val profileId = message.userId?.takeIf { author.pluginId == null && it != ownUserId }
+    val profileModifier = if (profileId != null) Modifier.clickable { onUserClick(profileId) } else Modifier
 
     // show the avatar + author header only when this is the first message in a consecutive run
     val showHeader = previousMessage == null
-        || previousMessage.userId != message.userId
+        || !previousMessage.hasSameAuthorAs(message)
         || (message.createdAt - previousMessage.createdAt) > TimeUnit.MINUTES.toMillis(5)
         || message.replyTo != null
 
     val isLight = SharkordTheme.colors.isLight
     // resolve author's top-role color
     val nameColor = remember(author, roles, isLight) {
-        val authorRoleIds = author?.roleIds ?: emptyList()
+        val authorRoleIds = author.user?.roleIds ?: emptyList()
         val topRole = roles
             .filter { it.id in authorRoleIds }
             .maxByOrNull { it.position }
@@ -417,7 +422,7 @@ fun MessageItem(
                 Spacer(modifier = Modifier.width(4.dp))
 
                 // resolve target author for the reply preview
-                val replyAuthor = users.find { it.id == message.replyTo.userId }
+                val replyAuthor = authors.resolve(message.replyTo)
 
                 Box(
                     modifier = Modifier
@@ -426,7 +431,7 @@ fun MessageItem(
                         .background(Color(0xFF3A3A3A)),
                     contentAlignment = Alignment.Center
                 ) {
-                    val replyAvatarUrl = SharkordClient.getFileUrl(replyAuthor?.avatar)
+                    val replyAvatarUrl = SharkordClient.getAuthorAvatarUrl(replyAuthor)
                     val replyAvatarState = rememberAsyncImageState(replyAvatarUrl)
                     when (replyAvatarState) {
                         is AsyncImageState.Success -> Image(
@@ -441,7 +446,7 @@ fun MessageItem(
                             strokeWidth = 1.dp
                         )
                         else -> Text(
-                            text = (replyAuthor?.name ?: "?").take(1).uppercase(),
+                            text = (replyAuthor.name ?: "?").take(1).uppercase(),
                             color = textPrimary,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
@@ -452,7 +457,7 @@ fun MessageItem(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 Text(
-                    text = replyAuthor?.name ?: "Unknown",
+                    text = replyAuthor.labeledName ?: "Unknown",
                     color = textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -500,10 +505,10 @@ fun MessageItem(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF3A3A3A))
-                        .then(if (message.userId != ownUserId) Modifier.clickable { onUserClick(message.userId) } else Modifier),
+                        .then(profileModifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    val avatarUrl = SharkordClient.getFileUrl(author?.avatar)
+                    val avatarUrl = SharkordClient.getAuthorAvatarUrl(author)
                     val avatarState = rememberAsyncImageState(avatarUrl)
                     when (avatarState) {
                         is AsyncImageState.Success -> Image(
@@ -519,8 +524,8 @@ fun MessageItem(
                         )
                         else -> {
                             // empty (no avatar) or Failure — show initials
-                            val initials = getInitials(author?.name ?: "?")
-                            val bgColor = getUsernameColor(author?.name ?: "?")
+                            val initials = getInitials(author.name ?: "?")
+                            val bgColor = getUsernameColor(author.name ?: "?")
                             Box(
                                 modifier = Modifier.fillMaxSize().background(bgColor),
                                 contentAlignment = Alignment.Center
@@ -547,7 +552,7 @@ fun MessageItem(
                 if (showHeader) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = author?.name ?: "Unknown",
+                            text = author.name ?: "Unknown",
                             color = nameColor,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -555,8 +560,20 @@ fun MessageItem(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .weight(1f, fill = false)
-                                .then(if (message.userId != ownUserId) Modifier.clickable { onUserClick(message.userId) } else Modifier)
+                                .then(profileModifier)
                         )
+                        if (author.pluginId != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "BOT",
+                                color = accentColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(accentBgColor, RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 4.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = timestamp,

@@ -115,19 +115,11 @@ class MessageSyncWorker(
                             }
                             
                             if (shouldNotify) {
-                                val senderName = joinData.users.find { it.id == msg.userId }?.name ?: "Someone"
-                                val replyToUserId = msg.replyTo?.userId
-                                val replyToName = if (replyToUserId != null) {
-                                    if (replyToUserId == joinData.ownUserId) "you" else joinData.users.find { it.id == replyToUserId }?.name
-                                } else null
-                                
                                 NotificationHelper.showNewMessageNotification(
                                     context = appContext,
-                                    channelId = channelId,
-                                    senderName = senderName,
-                                    messageContent = msg.content,
-                                    channelName = channelName,
-                                    replyToName = replyToName
+                                    message = msg,
+                                    server = joinData,
+                                    channelName = channelName
                                 )
                                 hasNewMessages = true
                                 break // only show the latest matching message for this channel

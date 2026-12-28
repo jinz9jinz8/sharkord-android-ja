@@ -191,9 +191,11 @@ data class MessageReaction(
 data class MessageReplyPreview(
     val id: Int,
     val content: String?,
-    val userId: Int,
-    val pluginId: String? = null
-)
+    override val userId: Int?,
+    override val pluginId: String? = null,
+    override val authorName: String? = null,
+    override val authorAvatarUrl: String? = null
+) : AuthoredMessage
 
 // metadata for links and open graph previews
 data class MessageMetadata(
@@ -213,20 +215,22 @@ data class Message(
     val id: Int,
     val content: String,
     val channelId: Int,
-    val userId: Int,
+    override val userId: Int?,
     val createdAt: Long,
     val editedAt: Long? = null,
     val editable: Boolean = true,
     val parentMessageId: Int? = null,
     val replyToMessageId: Int? = null,
     val pinned: Boolean = false,
-    val pluginId: String? = null,
+    override val pluginId: String? = null,
     val files: List<FileInfo> = emptyList(),
     val reactions: List<MessageReaction> = emptyList(),
     val replyCount: Int = 0,
     val replyTo: MessageReplyPreview? = null,
-    val metadata: List<MessageMetadata>? = null
-)
+    val metadata: List<MessageMetadata>? = null,
+    override val authorName: String? = null,
+    override val authorAvatarUrl: String? = null
+) : AuthoredMessage
 
 // messages cursor for pagination (matching TMessagesCursor in shared/types.ts)
 @com.google.gson.annotations.JsonAdapter(MessagesCursorAdapter::class)
@@ -488,7 +492,8 @@ data class JoinServerData(
     val voiceMap: VoiceMap? = null,
     val readStates: Map<String, Int>? = null,
     val channelPermissions: Map<String, Any>? = null,
-    val showWelcomeDialog: Boolean = false
+    val showWelcomeDialog: Boolean = false,
+    val pluginsMetadata: List<PluginMetadata>? = null
 )
 
 // handshake response
@@ -511,14 +516,17 @@ data class SearchResultMessage(
     val id: Int,
     val content: String,
     val channelId: Int,
-    val userId: Int,
+    override val userId: Int?,
     val createdAt: Long,
     val editedAt: Long? = null,
     val plainContent: String,
     val channelName: String,
     val channelIsDm: Boolean,
-    val files: List<FileInfo> = emptyList()
-)
+    val files: List<FileInfo> = emptyList(),
+    override val pluginId: String? = null,
+    override val authorName: String? = null,
+    override val authorAvatarUrl: String? = null
+) : AuthoredMessage
 
 data class SearchResultFileItem(
     val id: String,
