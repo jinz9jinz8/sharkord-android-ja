@@ -111,11 +111,9 @@ class ChatViewModel : ViewModel() {
             SharkordClient.webSocket.connectionState.collect { connState ->
                 val ownId = if (connState is ConnectionState.Connected) connState.serverData.ownUserId else -1
                 _uiState.update { it.copy(ownUserId = ownId) }
-            }
-        }
-        viewModelScope.launch {
-            SharkordClient.webSocket.connectionState.collect { connState ->
-                if (connState is ConnectionState.Connected) syncLatestMessages()
+                if (connState is ConnectionState.Connected) {
+                    syncLatestMessages()
+                }
             }
         }
     }
@@ -249,10 +247,17 @@ class ChatViewModel : ViewModel() {
     // send, Edit, Delete, Reactions
 
     // sends a new message, optionally with attached files
-    fun sendMessage(content: String) {
+    fun sendMessage(content: String, onSuccess: () -> Unit = {}) {
         val trimmed = content.trim()
         val attached = _uiState.value.attachedFiles
         if (trimmed.isEmpty() && attached.isEmpty()) return
+
+        if (!SharkordClient.webSocket.connectionState.value.isConnected) {
+            _uiState.update {
+                it.copy(errorMessage = "You are offline. Message not sent.")
+            }
+            return
+        }
         
         val htmlContent = if (trimmed.isNotEmpty()) {
             "<p>${trimmed.replace("\n", "<br>")}</p>"
@@ -271,6 +276,7 @@ class ChatViewModel : ViewModel() {
                         replyTarget = null,
                         attachedFiles = emptyList()
                     ) }
+                    onSuccess()
                 },
                 onFailure = { error ->
                     Log.e(TAG, "Failed to send message: ${error.message}")
@@ -296,9 +302,16 @@ class ChatViewModel : ViewModel() {
     }
 
     // submits message edit to server
-    fun submitEdit(messageId: Int, newContent: String) {
+    fun submitEdit(messageId: Int, newContent: String, onSuccess: () -> Unit = {}) {
         val trimmed = newContent.trim()
         if (trimmed.isEmpty()) return
+
+        if (!SharkordClient.webSocket.connectionState.value.isConnected) {
+            _uiState.update {
+                it.copy(errorMessage = "You are offline. Edit not saved.")
+            }
+            return
+        }
 
         val htmlContent = "<p>${trimmed.replace("\n", "<br>")}</p>"
 
@@ -307,6 +320,7 @@ class ChatViewModel : ViewModel() {
             repository.editMessage(messageId, htmlContent).fold(
                 onSuccess = {
                     _uiState.update { it.copy(isSending = false, editingMessage = null) }
+                    onSuccess()
                 },
                 onFailure = { error ->
                     Log.e(TAG, "Failed to edit message: ${error.message}")
@@ -347,14 +361,25 @@ class ChatViewModel : ViewModel() {
     }
 
     // toggles pinned status of message
-    fun togglePin(messageId: Int) {
+    fun togglePin(messageId: Int, pinned: Boolean) {
         viewModelScope.launch {
-            repository.togglePin(messageId).onFailure { error ->
-                Log.e(TAG, "Failed to toggle pin: ${error.message}")
-                _uiState.update {
-                    it.copy(errorMessage = error.message ?: "Failed to update pin state")
+            repository.setPinned(messageId, pinned).fold(
+                onSuccess = {
+                    if (!pinned) {
+                        _uiState.update { state ->
+                            state.copy(pinnedMessages = state.pinnedMessages.filterNot { it.id == messageId })
+                        }
+                    } else if (_uiState.value.showPinnedMessages) {
+                        loadPinnedMessages()
+                    }
+                },
+                onFailure = { error ->
+                    Log.e(TAG, "Failed to toggle pin: ${error.message}")
+                    _uiState.update {
+                        it.copy(errorMessage = error.message ?: "Failed to update pin state")
+                    }
                 }
-            }
+            )
         }
     }
 

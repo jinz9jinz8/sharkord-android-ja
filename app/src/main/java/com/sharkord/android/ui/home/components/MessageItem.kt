@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.res.stringResource
+import com.sharkord.android.R
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +74,14 @@ private val classRegex = Regex("""class=["']([^"']+)["']""")
 private val altRegex = Regex("""alt=["']([^"']+)["']""")
 private val srcRegex = Regex("""src=["']([^"']+)["']""")
 private val tokenRegex = Regex("""\[\[EMOJI\|(.*?)\|(.*?)\]\]""")
+private val mentionRegex1 = Regex("""<span[^>]*data-type=["']mention["'][^>]*data-user-id=["'](\d+)["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+private val mentionRegex2 = Regex("""<span[^>]*data-user-id=["'](\d+)["'][^>]*data-type=["']mention["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+private val roleMentionRegex1 = Regex("""<span[^>]*data-type=["']role-mention["'][^>]*data-role-id=["'](\d+)["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+private val roleMentionRegex2 = Regex("""<span[^>]*data-role-id=["'](\d+)["'][^>]*data-type=["']role-mention["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+private val channelRefRegex1 = Regex("""<span[^>]*data-type=["']channel-reference["'][^>]*data-channel-id=["'](\d+)["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+private val channelRefRegex2 = Regex("""<span[^>]*data-channel-id=["'](\d+)["'][^>]*data-type=["']channel-reference["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+private val linkRegex = Regex("""<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", RegexOption.IGNORE_CASE)
+private val combinedTokenRegex = Regex("""\[\[(EMOJI|MENTION|ROLE_MENTION|CHANNEL_REF|LINK)\|(.*?)\|(.*?)\]\]""")
 
 private fun androidx.compose.ui.text.AnnotatedString.Builder.appendSegmentWithMentions(
     segment: String,
@@ -198,42 +209,34 @@ fun MessageItem(
     // pre-process HTML to preserve custom emojis and mentions as tokens before stripping tags
     val preProcessedHtml = remember(message.content) {
         var raw = message.content ?: ""
-        
-        val mentionRegex1 = Regex("""<span[^>]*data-type=["']mention["'][^>]*data-user-id=["'](\d+)["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
+
         raw = mentionRegex1.replace(raw) { matchResult ->
             "[[MENTION|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
-        val mentionRegex2 = Regex("""<span[^>]*data-user-id=["'](\d+)["'][^>]*data-type=["']mention["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
         raw = mentionRegex2.replace(raw) { matchResult ->
             "[[MENTION|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
 
-        val roleMentionRegex1 = Regex("""<span[^>]*data-type=["']role-mention["'][^>]*data-role-id=["'](\d+)["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
         raw = roleMentionRegex1.replace(raw) { matchResult ->
             "[[ROLE_MENTION|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
-        val roleMentionRegex2 = Regex("""<span[^>]*data-role-id=["'](\d+)["'][^>]*data-type=["']role-mention["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
         raw = roleMentionRegex2.replace(raw) { matchResult ->
             "[[ROLE_MENTION|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
 
-        val channelRefRegex1 = Regex("""<span[^>]*data-type=["']channel-reference["'][^>]*data-channel-id=["'](\d+)["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
         raw = channelRefRegex1.replace(raw) { matchResult ->
             "[[CHANNEL_REF|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
-        val channelRefRegex2 = Regex("""<span[^>]*data-channel-id=["'](\d+)["'][^>]*data-type=["']channel-reference["'][^>]*>(.*?)</span>""", RegexOption.IGNORE_CASE)
         raw = channelRefRegex2.replace(raw) { matchResult ->
             "[[CHANNEL_REF|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
-        
-        val linkRegex = Regex("""<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", RegexOption.IGNORE_CASE)
+
         raw = linkRegex.replace(raw) { matchResult ->
             "[[LINK|${matchResult.groupValues[1]}|${matchResult.groupValues[2]}]]"
         }
-        
+
         imgRegex.replace(raw) { matchResult ->
             val imgTag = matchResult.value
-            val clazz = classRegex.find(imgTag)?.groupValues?.get(1) ?: ""
             val alt = altRegex.find(imgTag)?.groupValues?.get(1) ?: ""
             val src = srcRegex.find(imgTag)?.groupValues?.get(1) ?: ""
 
@@ -245,22 +248,79 @@ fun MessageItem(
         }
     }
 
-    val textWithTokens = remember(preProcessedHtml) {
-        HtmlCompat.fromHtml(preProcessedHtml, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+    val (spannedHtml, textWithTokens, trimStartOffset) = remember(preProcessedHtml) {
+        val htmlForSpans = com.sharkord.android.utils.MessageHtmlUtils.prepareCodeTagsForAndroidHtml(preProcessedHtml)
+        val spanned = HtmlCompat.fromHtml(htmlForSpans, HtmlCompat.FROM_HTML_MODE_COMPACT)
+        val rawStr = spanned.toString()
+        val start = rawStr.indexOfFirst { !it.isWhitespace() }.let { if (it == -1) rawStr.length else it }
+        val end = rawStr.indexOfLast { !it.isWhitespace() }.let { if (it == -1) start else it + 1 }
+        Triple(spanned, rawStr.substring(start, end), start)
     }
-
-    val inlineContentMap = remember(textWithTokens) { mutableMapOf<String, InlineTextContent>() }
 
     val accentColor = SharkordTheme.colors.accentColor
     val accentBgColor = SharkordTheme.colors.accentColor.copy(alpha = 0.15f)
+    val codeBgColor = SharkordTheme.colors.foregroundText.copy(alpha = 0.10f)
 
-    val annotatedContent = remember(textWithTokens, accentColor, accentBgColor, roles, users) {
-        buildAnnotatedString {
-            val combinedRegex = Regex("""\[\[(EMOJI|MENTION|ROLE_MENTION|CHANNEL_REF|LINK)\|(.*?)\|(.*?)\]\]""")
+    val isCustomEmojiOnly = remember(textWithTokens) {
+        tokenRegex.replace(textWithTokens, "").trim().isEmpty()
+    }
+
+    val (annotatedContent, inlineContentMap) = remember(spannedHtml, textWithTokens, trimStartOffset, isCustomEmojiOnly, accentColor, accentBgColor, codeBgColor, roles, users) {
+        val inlineMap = mutableMapOf<String, InlineTextContent>()
+        val styleSpans = spannedHtml.getSpans(0, spannedHtml.length, Any::class.java)
+            .mapNotNull { span ->
+                val s = spannedHtml.getSpanStart(span) - trimStartOffset
+                val e = spannedHtml.getSpanEnd(span) - trimStartOffset
+                if (e <= s) return@mapNotNull null
+                val composeStyle = when (span) {
+                    is android.text.style.StyleSpan -> when (span.style) {
+                        android.graphics.Typeface.BOLD -> androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)
+                        android.graphics.Typeface.ITALIC -> androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                        android.graphics.Typeface.BOLD_ITALIC -> androidx.compose.ui.text.SpanStyle(
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                        )
+                        else -> null
+                    }
+                    is android.text.style.TypefaceSpan -> if (span.family == "monospace") {
+                        androidx.compose.ui.text.SpanStyle(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            background = codeBgColor
+                        )
+                    } else null
+                    is android.text.style.StrikethroughSpan -> androidx.compose.ui.text.SpanStyle(
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                    )
+                    is android.text.style.UnderlineSpan -> androidx.compose.ui.text.SpanStyle(
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                    )
+                    else -> null
+                }
+                composeStyle?.let { Triple(s, e, it) }
+            }
+
+        val annotated = buildAnnotatedString {
+            fun appendStyledSegment(segStart: Int, segEnd: Int) {
+                if (segEnd <= segStart) return
+                val outStart = length
+                appendSegmentWithMentions(textWithTokens.substring(segStart, segEnd), roles, users, accentColor, accentBgColor)
+                for ((spanStart, spanEnd, spanStyle) in styleSpans) {
+                    val overlapStart = maxOf(segStart, spanStart)
+                    val overlapEnd = minOf(segEnd, spanEnd)
+                    if (overlapEnd > overlapStart) {
+                        addStyle(
+                            style = spanStyle,
+                            start = outStart + (overlapStart - segStart),
+                            end = outStart + (overlapEnd - segStart)
+                        )
+                    }
+                }
+            }
+
             var lastIndex = 0
             
-            combinedRegex.findAll(textWithTokens).forEach { matchResult ->
-                appendSegmentWithMentions(textWithTokens.substring(lastIndex, matchResult.range.first), roles, users, accentColor, accentBgColor)
+            combinedTokenRegex.findAll(textWithTokens).forEach { matchResult ->
+                appendStyledSegment(lastIndex, matchResult.range.first)
 
                 val type = matchResult.groupValues[1]
                 if (type == "EMOJI") {
@@ -271,10 +331,9 @@ fun MessageItem(
                     val safeAlt = alt.ifEmpty { "emoji" }
                     appendInlineContent(id, safeAlt)
 
-                    val isEmojiOnly = tokenRegex.replace(textWithTokens, "").trim().isEmpty()
-                    val size = if (isEmojiOnly) 48.sp else 24.sp
+                    val size = if (isCustomEmojiOnly) 48.sp else 24.sp
 
-                    inlineContentMap[id] = InlineTextContent(
+                    inlineMap[id] = InlineTextContent(
                         Placeholder(width = size, height = size, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
                     ) {
                         val fullUrl = if (src.startsWith("http")) src else "${SharkordClient.currentServerUrl}$src"
@@ -344,8 +403,9 @@ fun MessageItem(
 
                 lastIndex = matchResult.range.last + 1
             }
-            appendSegmentWithMentions(textWithTokens.substring(lastIndex), roles, users, accentColor, accentBgColor)
+            appendStyledSegment(lastIndex, textWithTokens.length)
         }
+        annotated to inlineMap
     }
 
     val isEmojiOnly = remember(textWithTokens) {
@@ -468,12 +528,7 @@ fun MessageItem(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 val replyPlainContent = remember(message.replyTo.content) {
-                    val raw = message.replyTo.content ?: ""
-                    val replacedHtml = imgRegex.replace(raw) { matchResult ->
-                        val alt = altRegex.find(matchResult.value)?.groupValues?.get(1) ?: ""
-                        if (alt.isNotEmpty()) alt else ""
-                    }
-                    HtmlCompat.fromHtml(replacedHtml, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+                    com.sharkord.android.utils.MessageHtmlUtils.toPlainPreview(message.replyTo.content)
                 }
 
                 Text(
@@ -592,6 +647,12 @@ fun MessageItem(
                     var pressedUrl by remember { mutableStateOf<String?>(null) }
                     val linkHighlightColor = SharkordTheme.colors.accentColor.copy(alpha = 0.3f)
                     val coroutineScope = rememberCoroutineScope()
+                    val currentMessage by rememberUpdatedState(message)
+                    val currentAnnotatedContent by rememberUpdatedState(annotatedContent)
+                    val currentOnLongClick by rememberUpdatedState(onLongClick)
+                    val currentOnLinkLongClick by rememberUpdatedState(onLinkLongClick)
+                    val currentOnUserClick by rememberUpdatedState(onUserClick)
+                    val currentOnChannelClick by rememberUpdatedState(onChannelClick)
                     
                     Text(
                         text = annotatedContent,
@@ -622,7 +683,7 @@ fun MessageItem(
                                         var urlAtPos: String? = null
                                         textLayoutResult?.let { layoutResult ->
                                             val offset = layoutResult.getOffsetForPosition(pos)
-                                            urlAtPos = annotatedContent.getStringAnnotations(tag = "URL", start = offset, end = offset).firstOrNull()?.item
+                                            urlAtPos = currentAnnotatedContent.getStringAnnotations(tag = "URL", start = offset, end = offset).firstOrNull()?.item
                                             if (urlAtPos != null) pressedUrl = urlAtPos
                                         }
 
@@ -649,36 +710,36 @@ fun MessageItem(
                                     onLongPress = { pos ->
                                         textLayoutResult?.let { layoutResult ->
                                             val offset = layoutResult.getOffsetForPosition(pos)
-                                            val urlAnnotation = annotatedContent.getStringAnnotations(tag = "URL", start = offset, end = offset).firstOrNull()
+                                            val urlAnnotation = currentAnnotatedContent.getStringAnnotations(tag = "URL", start = offset, end = offset).firstOrNull()
                                             if (urlAnnotation != null) {
-                                                onLinkLongClick(urlAnnotation.item)
+                                                currentOnLinkLongClick(urlAnnotation.item)
                                             } else {
-                                                onLongClick(message)
+                                                currentOnLongClick(currentMessage)
                                             }
-                                        } ?: onLongClick(message)
+                                        } ?: currentOnLongClick(currentMessage)
                                     },
                                     onTap = { pos ->
                                         textLayoutResult?.let { layoutResult ->
                                             val offset = layoutResult.getOffsetForPosition(pos)
                                             var handled = false
-                                            annotatedContent.getStringAnnotations(tag = "mention", start = offset, end = offset)
+                                            currentAnnotatedContent.getStringAnnotations(tag = "mention", start = offset, end = offset)
                                                 .firstOrNull()?.let { annotation ->
                                                     annotation.item.toIntOrNull()?.let { userId ->
-                                                        onUserClick(userId)
+                                                        currentOnUserClick(userId)
                                                         handled = true
                                                     }
                                                 }
                                             if (!handled) {
-                                                annotatedContent.getStringAnnotations(tag = "channel_ref", start = offset, end = offset)
+                                                currentAnnotatedContent.getStringAnnotations(tag = "channel_ref", start = offset, end = offset)
                                                     .firstOrNull()?.let { annotation ->
                                                         annotation.item.toIntOrNull()?.let { chId ->
-                                                            onChannelClick(chId)
+                                                            currentOnChannelClick(chId)
                                                             handled = true
                                                         }
                                                     }
                                             }
                                             if (!handled) {
-                                                annotatedContent.getStringAnnotations(tag = "URL", start = offset, end = offset)
+                                                currentAnnotatedContent.getStringAnnotations(tag = "URL", start = offset, end = offset)
                                                     .firstOrNull()?.let { annotation ->
                                                         try {
                                                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(annotation.item)))
@@ -870,28 +931,49 @@ fun MessageItem(
                     }
                 }
 
-                if (!message.metadata.isNullOrEmpty()) {
-                    var firstPreview = true
-                    message.metadata.forEach { meta ->
+                if (!message.metadata.isNullOrEmpty() && !SharkordClient.session.disableEmbeds) {
+                    var hiddenEmbedKeys by remember(message.id) {
+                        mutableStateOf(SharkordClient.session.getHiddenEmbeds())
+                    }
+                    var isEmbedsExpanded by remember(message.id) {
+                        mutableStateOf(
+                            SharkordClient.session.alwaysShowAllEmbeds ||
+                                SharkordClient.session.getExpandedEmbedMessages().contains(message.id.toString())
+                        )
+                    }
+
+                    val indexedEmbeds = message.metadata.mapIndexed { idx, meta ->
+                        val embedKey = "${message.id}:${meta.url.ifBlank { idx.toString() }}"
+                        embedKey to meta
+                    }.filter { (embedKey, meta) ->
+                        // Filter before collapsing so hidden cards do not occupy the first slot.
+                        if (embedKey in hiddenEmbedKeys) return@filter false
+                        when (meta.kind) {
+                            "media" -> meta.mediaType == "image"
+                            "open_graph", "fallback" ->
+                                !meta.description.isNullOrBlank() ||
+                                    meta.title.orEmpty().trim().length > 1 ||
+                                    meta.siteName.orEmpty().trim().length > 1 ||
+                                    meta.mediaType == "image" ||
+                                    meta.images.orEmpty().any { it.isNotBlank() }
+                            else -> false
+                        }
+                    }
+
+                    val shownEmbeds = if (isEmbedsExpanded) indexedEmbeds else indexedEmbeds.take(1)
+                    val collapsedCount = indexedEmbeds.size - shownEmbeds.size
+
+                    if (shownEmbeds.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    shownEmbeds.forEach { (embedKey, meta) ->
                         val isImageOnlyMedia = meta.kind == "media" && meta.mediaType == "image"
                         val openGraphImageUrl = meta.images?.firstOrNull { it.isNotBlank() } ?: meta.url.takeIf { meta.mediaType == "image" }
                         val hasTextContent = !meta.title.isNullOrBlank() || !meta.description.isNullOrBlank() || !meta.siteName.isNullOrBlank()
                         
                         val isImageOnlyPreview = isImageOnlyMedia || (meta.kind == "open_graph" && !hasTextContent && openGraphImageUrl != null)
-                        
-                        val isCard = meta.kind == "open_graph" || meta.kind == "fallback"
-                        if (!isImageOnlyPreview && !isCard) return@forEach
 
-                        if (openGraphImageUrl == null &&
-                            meta.description.isNullOrBlank() &&
-                            meta.siteName.orEmpty().trim().length <= 1 &&
-                            meta.title.orEmpty().trim().length <= 1
-                        ) return@forEach
-
-                        if (firstPreview) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            firstPreview = false
-                        }
                         if (isImageOnlyPreview) {
                             val targetUrl = if (meta.kind == "media") meta.url else (openGraphImageUrl ?: meta.url)
                             val imageUrl = if (targetUrl.startsWith("http")) targetUrl else "${SharkordClient.currentServerUrl}/public/${android.net.Uri.encode(targetUrl)}"
@@ -928,9 +1010,29 @@ fun MessageItem(
                                     )
                                     else -> Text(text = "🖼️", fontSize = 24.sp)
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .clickable {
+                                            SharkordClient.session.addHiddenEmbed(embedKey)
+                                            hiddenEmbedKeys = hiddenEmbedKeys + embedKey
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.common_hideEmbed),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         } else {
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .padding(top = 4.dp)
                                     .fillMaxWidth(0.9f)
@@ -952,7 +1054,7 @@ fun MessageItem(
                                         .background(SharkordTheme.colors.accentColor)
                                     )
                                     
-                                    Column(modifier = Modifier.padding(12.dp)) {
+                                    Column(modifier = Modifier.weight(1f).padding(12.dp)) {
                                         if (!meta.siteName.isNullOrBlank()) {
                                             Text(
                                                 text = meta.siteName,
@@ -1015,8 +1117,43 @@ fun MessageItem(
                                         }
                                     }
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(SharkordTheme.colors.bgColor.copy(alpha = 0.65f))
+                                        .clickable {
+                                            SharkordClient.session.addHiddenEmbed(embedKey)
+                                            hiddenEmbedKeys = hiddenEmbedKeys + embedKey
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.common_hideEmbed),
+                                        tint = textSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                         }
+                    }
+
+                    if (collapsedCount > 0) {
+                        Text(
+                            text = stringResource(R.string.common_showMoreEmbeds, collapsedCount),
+                            color = SharkordTheme.colors.accentColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clickable {
+                                    SharkordClient.session.addExpandedEmbedMessage(message.id.toString())
+                                    isEmbedsExpanded = true
+                                }
+                        )
                     }
                 }
 
@@ -1063,14 +1200,14 @@ fun MessageItem(
                                         } else {
                                             Text(
                                                 text = EmojiMapper.map(emojiCode),
-                                                color = Color.White,
+                                                color = textPrimary,
                                                 fontSize = 12.sp
                                             )
                                         }
                                     } else {
                                         Text(
                                             text = EmojiMapper.map(emojiCode),
-                                            color = Color.White,
+                                            color = textPrimary,
                                             fontSize = 14.sp
                                         )
                                     }

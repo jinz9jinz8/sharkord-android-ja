@@ -297,7 +297,8 @@ class WebSocketManager(
             }
 
              override fun onMessage(webSocket: WebSocket, text: String) {
-                Log.d(TAG, "WS Received: $text")
+                // Log only the payload size: chat content must not enter system logs.
+                Log.d(TAG, "WS Received (${text.length} chars)")
 
                 when (val response = TrpcProtocol.parseResponse(text)) {
                     is TrpcResponse.Success -> handleSuccess(response, webSocket)
@@ -326,6 +327,19 @@ class WebSocketManager(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (isPaused) {
                     Log.d(TAG, "Ignoring WebSocket failure because app is paused: ${t.message}")
+                    return
+                }
+                val httpCode = response?.code
+                if (httpCode != null && httpCode in listOf(301, 302, 303, 307, 308, 401, 403, 407, 503)) {
+                    Log.w(TAG, "WebSocket blocked by HTTP $httpCode — requesting in-app proxy/SSO verification")
+                    reconnectJob?.cancel()
+                    _connectionState.value = ConnectionState.Disconnected
+                    val authUrl = SharkordClient.currentServerUrl ?: serverUrl
+                    if (!authUrl.isNullOrBlank()) {
+                        SharkordClient.requestProxyAuth(authUrl) {
+                            forceReconnect()
+                        }
+                    }
                     return
                 }
                 Log.e(TAG, "WebSocket failure: ${t.message}", t)

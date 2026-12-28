@@ -85,7 +85,7 @@ object NotificationHelper {
             }
         }
 
-        val parsedMessageContent = androidx.core.text.HtmlCompat.fromHtml(message.content, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT)
+        val parsedMessageContent = MessageHtmlUtils.toPlainPreview(message.content)
 
         val markAsReadIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = "com.sharkord.android.ACTION_MARK_AS_READ"
