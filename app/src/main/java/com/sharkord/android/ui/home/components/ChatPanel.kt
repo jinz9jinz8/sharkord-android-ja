@@ -862,9 +862,10 @@ fun ChatPanel(
                     if (viewModel.uiState.value.viewingMedia == viewing) viewModel.setViewingMedia(null)
                 }
             }
-            key(viewing.messageId, file.id) {
+            key(channelId) {
                 MediaLightboxViewer(
                     file = file,
+                    messageId = viewing.messageId,
                     modifier = with(transition) {
                         Modifier.viewerTransition(coveredLeft, outlineColor = textPrimary)
                     },

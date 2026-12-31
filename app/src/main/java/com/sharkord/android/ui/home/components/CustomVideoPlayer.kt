@@ -165,8 +165,8 @@ private fun PauseOnBackground(exoPlayer: ExoPlayer) {
  *     surface. The inline instance detaches its surface and retains its player reference.
  * @param transform Viewer gesture state. Only the video surface scales and pans.
  *     Pass null for inline playback.
- * @param onControlsVisibilityChanged Reports initial visibility and subsequent changes,
- *     including automatic hiding, so the viewer can synchronize its header and navigation.
+ * @param viewerControls Control visibility shared across attachments in the open viewer.
+ *     Taps and auto-hide update it directly. Inline players keep their own visibility.
  * @param onFullscreenClick Handles the fullscreen button, omitted when this callback is null.
  * @param onReturnToThumbnail Requests a return to the thumbnail after a minute of inactivity
  *     while playback is stopped and no error is shown.
@@ -179,7 +179,7 @@ internal fun CustomVideoPlayer(
     autoPlay: Boolean = false,
     isOverlayActive: Boolean = false,
     transform: MediaTransformState? = null,
-    onControlsVisibilityChanged: ((Boolean) -> Unit)? = null,
+    viewerControls: MutableState<Boolean>? = null,
     onFullscreenClick: (() -> Unit)? = null,
     onReturnToThumbnail: (() -> Unit)? = null
 ) {
@@ -198,7 +198,8 @@ internal fun CustomVideoPlayer(
     var bufferedPosition by remember(videoUrl) { mutableLongStateOf(0L) }
     var isSeeking by remember(videoUrl) { mutableStateOf(false) }
     var seekFraction by remember(videoUrl) { mutableFloatStateOf(0f) }
-    var showControls by remember(videoUrl) { mutableStateOf(true) }
+    val controlsState = viewerControls ?: remember(videoUrl) { mutableStateOf(true) }
+    var showControls by controlsState
     var playerViewRef by remember(videoUrl) { mutableStateOf<PlayerView?>(null) }
     var ambientTopColor by remember(videoUrl) { mutableStateOf(Color(0xFF141418)) }
     var ambientCenterColor by remember(videoUrl) { mutableStateOf(Color(0xFF0E0E12)) }
@@ -275,7 +276,7 @@ internal fun CustomVideoPlayer(
                 isBuffering = false
                 isPlaying = false
                 hasError = true
-                showControls = true
+                if (viewerControls == null) showControls = true
             }
         }
         exoPlayer.addListener(listener)
@@ -359,7 +360,10 @@ internal fun CustomVideoPlayer(
         onDispose { surface.removeOnLayoutChangeListener(listener) }
     }
 
-    val onTap = { showControls = !showControls }
+    val onTap = {
+        // A paused video can inherit hidden controls. A tap must reveal the play button.
+        showControls = if (viewerControls != null && !isPlaying) true else !showControls
+    }
     val container = modifier.background(Color(0xFF0D0D10))
     Box(
         modifier = if (transform == null) {
@@ -408,9 +412,12 @@ internal fun CustomVideoPlayer(
             modifier = Modifier.fillMaxSize().then(transform?.mediaLayer ?: Modifier)
         )
 
-        val controlsVisible = showControls || !isPlaying || isBuffering || hasError || isSeeking
-        LaunchedEffect(videoUrl, controlsVisible) {
-            onControlsVisibilityChanged?.invoke(controlsVisible)
+        // A newly selected video starts out buffering. Keep loading and retry feedback
+        // available without revealing the timeline or resetting the viewer's hidden controls.
+        val controlsVisible = showControls || isSeeking || hasError ||
+            (viewerControls == null && (!isPlaying || isBuffering))
+        if (!controlsVisible && isBuffering && !isPlaying) {
+            CircularProgressIndicator(color = accentColor)
         }
         AnimatedVisibility(
             visible = controlsVisible,

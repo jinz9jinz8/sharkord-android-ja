@@ -112,6 +112,65 @@ class MediaViewerTest {
     }
 
     @Test
+    fun hiddenControlsSurviveBrowsingUntilTheViewerCloses() {
+        val channel = -95
+        val previous = image.copy(id = "previous", originalName = "previous.png")
+        val video = FileInfo("clip", "clip.mp4", "clip.mp4")
+        val messages = (1..30).map { id ->
+            val files = when (id) {
+                1 -> listOf(video, previous)
+                30 -> listOf(image)
+                else -> emptyList()
+            }
+            Message(id, "Post $id", channel, 1, 0L, files = files)
+        }
+        MessagesCacheManager.updateChannelCache(channel, ChannelCacheEntry(messages, null, true))
+        rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
+        rule.setContent {
+            SharkordTheme {
+                ChatPanel(
+                    channelId = channel, channelName = "Test", users = emptyList(),
+                    roles = emptyList(), customEmojis = emptyList(), onBackClick = {}
+                )
+            }
+        }
+        waitForImage(image.displayName)
+        val thumbnail = rule.onNodeWithContentDescription(image.displayName)
+        val screen = rule.onRoot()
+        thumbnail.performTouchInput { click() }
+        close.assertExists()
+        screen.performTouchInput { click() }
+        waitForNavigation(false)
+
+        // The earlier post is offscreen, so only the viewer can show this image.
+        screen.performTouchInput { swipeRight(durationMillis = 100) }
+        waitForImage(previous.displayName)
+        close.assertDoesNotExist()
+        waitForNavigation(false)
+
+        // Video loading and retry feedback must leave the viewer controls hidden.
+        screen.performTouchInput { swipeRight(durationMillis = 100) }
+        rule.onNodeWithContentDescription(previous.displayName).assertDoesNotExist()
+        close.assertDoesNotExist()
+        waitForNavigation(false)
+        screen.performTouchInput { swipeLeft(durationMillis = 100) }
+        waitForImage(previous.displayName)
+        close.assertDoesNotExist()
+        waitForNavigation(false)
+
+        screen.performTouchInput { swipeLeft(durationMillis = 100) }
+        rule.onAllNodesWithContentDescription(image.displayName).assertCountEquals(2)
+        close.assertDoesNotExist()
+        waitForNavigation(false)
+
+        screen.performTouchInput { swipe(center, topCenter, 100) }
+        waitForNavigation(true)
+        thumbnail.performTouchInput { click() }
+        rule.onNodeWithText(image.displayName).assertExists()
+        close.assertExists()
+    }
+
+    @Test
     fun portraitFitsOnOpenAndAfterBrowsingWithSlightlyDiagonalFlicks() {
         val portrait = FileInfo("portrait", "portrait.png", "portrait.png")
         cacheBitmap(portrait, 120, 480)
