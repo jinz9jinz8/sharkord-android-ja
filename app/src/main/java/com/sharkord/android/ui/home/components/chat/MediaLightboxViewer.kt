@@ -30,7 +30,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.ViewCompat
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.sharkord.android.R
@@ -57,8 +60,6 @@ import com.sharkord.android.ui.theme.SharkordTheme
  * @param coveredLeft Width in pixels hidden by the panel inside the viewer's left edge.
  * @param messageId Identifies the post when the same file appears in multiple messages.
  * @param onAspectRatioChanged Reports displayed media width divided by height for transitions.
- * @param onVideoPanelSwipe Receives signed horizontal travel in pixels when a slow video
- *     swipe ends outside seek handling. Rightward travel is positive.
  * @param onBrowse Requests the next attachment for true or the previous one for false.
  *     The host resolves the destination among loaded messages.
  */
@@ -73,14 +74,15 @@ fun MediaLightboxViewer(
     coveredLeft: Int = 0,
     messageId: Int? = null,
     onAspectRatioChanged: (Float) -> Unit = {},
-    onVideoPanelSwipe: (Float) -> Unit = {},
     onBrowse: (next: Boolean) -> Unit = {}
 ) {
+    // Keep control visibility for the whole viewer session so flicking to another
+    // attachment preserves fullscreen browsing. Reset zoom and pan for each attachment,
+    // even when two posts share the same file.
     val controlsVisible = remember { mutableStateOf(true) }
     val transform = remember(messageId, file.id) { MediaTransformState(onAspectRatioChanged) }
     SideEffect {
         transform.setCoveredLeft(coveredLeft)
-        transform.onPanelSwipe = onVideoPanelSwipe
         transform.onFlick = { action ->
             when (action) {
                 MediaFlick.Close -> onClose()
@@ -103,7 +105,7 @@ fun MediaLightboxViewer(
 
             Box(
                 modifier = with(transform) {
-                    Modifier.fillMaxSize().gestures(video = false) {
+                    Modifier.fillMaxSize().gestures {
                         controlsVisible.value = !controlsVisible.value
                     }
                 },
@@ -217,7 +219,11 @@ fun MediaLightboxViewer(
 private fun ViewerNavigationBar(visible: Boolean) {
     val view = LocalView.current
     if (visible) return
-    val controller = remember(view) { ViewCompat.getWindowInsetsController(view) } ?: return
+    val controller = remember(view) {
+        view.context.findActivity()?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view)
+        }
+    } ?: return
     DisposableEffect(view) {
         val behavior = controller.systemBarsBehavior
         val bars = WindowInsetsCompat.Type.navigationBars()
@@ -228,4 +234,10 @@ private fun ViewerNavigationBar(visible: Boolean) {
             controller.systemBarsBehavior = behavior
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
