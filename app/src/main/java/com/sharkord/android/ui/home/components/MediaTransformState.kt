@@ -112,17 +112,18 @@ internal class MediaTransformState(private val onAspectRatioChanged: (Float) -> 
      * or seek. Consume each pointer count change and rebase [MediaGestureReference] without
      * moving or scaling the media, since the centroid can jump even with stationary fingers.
      *
-     * Only a single-finger gesture outside the seek bar can trigger [onFlick]. A pan, zoom
-     * or viewport change cancels it. The side panel changes the viewer width or its left
-     * overlap. Scrolling the message list behind the viewer affects neither.
+     * A one-finger drag outside the seek bar pans either type of media along overflowing
+     * axes. Only a single-finger gesture that leaves the media and viewport stationary can
+     * trigger [onFlick] or [onPanelSwipe]. The side panel changes the viewer width or its
+     * left overlap. Scrolling the message list behind the viewer affects neither.
      *
      * On release, measure net travel along the dominant axis (at least
      * 48 dp) and average speed from first down to last up. Image flicks and vertical video
      * flicks require 600 dp/s. Horizontal video flicks require 750 dp/s so slower swipes
      * that meet the distance threshold can move the panel via [onPanelSwipe].
      *
-     * @param video Enables timeline handling and slow panel swipes. Video panning needs two
-     *     fingers, and lifting one after a pinch keeps the remaining touch consumed.
+     * @param video Enables timeline handling and slow panel swipes. After a video pinch,
+     *     consume the remaining finger until lift so it cannot start a new pan or seek.
      * @param onTap Handles a single tap outside child controls. A double tap restores the fit.
      */
     fun Modifier.gestures(
@@ -163,7 +164,8 @@ internal class MediaTransformState(private val onAspectRatioChanged: (Float) -> 
                             delegated = !captured
                         }
                         val bounds = viewport
-                        if (captured && (count > 1 || !video) && bounds != null) {
+                        val remainingVideoFinger = video && multiple && count == 1
+                        if (captured && !remainingVideoFinger && bounds != null) {
                             val next = reference.transform(focus.x, focus.y, span, bounds)
                             if (transform != next) motionVersion++
                             transform = next

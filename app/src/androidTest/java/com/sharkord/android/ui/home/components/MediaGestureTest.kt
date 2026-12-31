@@ -150,6 +150,62 @@ class MediaGestureTest {
     }
 
     @Test
+    fun zoomedVideoPansBeforeFlicksAndPanelSwipes() {
+        val state = MediaTransformState()
+        val flicks = mutableListOf<MediaFlick>()
+        val panelSwipes = mutableListOf<Float>()
+        state.onFlick = { flicks.add(it) }
+        state.onPanelSwipe = { panelSwipes.add(it) }
+        rule.setContent {
+            Box(with(state) { Modifier.fillMaxSize().testTag("video").gestures(video = true) })
+        }
+        val video = rule.onNodeWithTag("video")
+        val size = video.fetchSemanticsNode().size
+        // The video still fits vertically at 2×, even on a landscape device.
+        rule.runOnIdle { state.setAspectRatio(3f * size.width / size.height) }
+        video.performTouchInput {
+            down(0, center - Offset(40f, 0f))
+            down(1, center + Offset(40f, 0f))
+            updatePointerTo(0, center - Offset(80f, 0f))
+            updatePointerTo(1, center + Offset(80f, 0f))
+            move()
+            up(1)
+            moveTo(0, center)
+            up(0)
+        }
+        rule.runOnIdle { assertEquals(MediaTransform(2f), state.transform) }
+
+        // A new slow drag pans immediately, without opening a panel on release.
+        video.performTouchInput {
+            down(center)
+            moveTo(center + Offset(64.dp.toPx(), 0f), 400)
+        }
+        rule.runOnIdle { assertTrue(state.transform.translationX > 0f) }
+        video.performTouchInput {
+            up()
+            swipeLeft(durationMillis = 100)
+        }
+        val edge = rule.runOnIdle {
+            assertTrue(flicks.isEmpty())
+            assertTrue(panelSwipes.isEmpty())
+            assertEquals(-size.width / 2f, state.transform.translationX, 0.01f)
+            state.transform
+        }
+
+        // At the edge, another outward gesture can browse or move the panel.
+        video.performTouchInput {
+            swipeLeft(durationMillis = 100)
+            swipe(center, center - Offset(64.dp.toPx(), 0f), 400)
+            swipe(center, topCenter, 100)
+        }
+        rule.runOnIdle {
+            assertEquals(edge, state.transform)
+            assertEquals(listOf(MediaFlick.Next, MediaFlick.Close), flicks)
+            assertTrue(panelSwipes.single() < 0f)
+        }
+    }
+
+    @Test
     fun pinchCancelsTapAndKeepsSingleFingerControlsAvailableWhileZoomed() {
         val zoom = MediaTransformState()
         val playbackPosition = mutableIntStateOf(0)
@@ -389,5 +445,20 @@ class MediaGestureTest {
         rule.runOnIdle { assertTrue(actions.isEmpty()) }
         video.performTouchInput { swipe(Offset(centerX, height * 0.8f), topCenter, 100) }
         rule.runOnIdle { assertEquals(listOf(MediaFlick.Close), actions) }
+
+        video.performTouchInput {
+            down(0, center - Offset(40f, 0f))
+            down(1, center + Offset(40f, 0f))
+            updatePointerTo(0, center - Offset(80f, 0f))
+            updatePointerTo(1, center + Offset(80f, 0f))
+            move()
+            up(1)
+            up(0)
+            swipe(center, topLeft, 100)
+        }
+        rule.runOnIdle {
+            assertEquals(MediaTransform(2f), state.transform)
+            assertEquals(listOf(MediaFlick.Close), actions)
+        }
     }
 }
