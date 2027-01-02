@@ -227,13 +227,17 @@ fun HomeScreen(
                     }
                 }
 
-                // Use the same Animatable so snapTo cancels a pending chat animation on channel change.
-                LaunchedEffect(screenWidthPx, uiState.selectedChannelId) {
+                LaunchedEffect(screenWidthPx) {
                     if (uiState.isViewingVoiceChat) {
                         voiceSwipeOffset.snapTo(-screenWidthPx)
                     } else {
                         voiceSwipeOffset.snapTo(0f)
                     }
+                }
+
+                // A channel change can cancel an opening animation. Preserve an open split chat.
+                LaunchedEffect(uiState.selectedChannelId) {
+                    if (!uiState.isViewingVoiceChat) voiceSwipeOffset.snapTo(0f)
                 }
 
                 // close voice chat when pressing back button
