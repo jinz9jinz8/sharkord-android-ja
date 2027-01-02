@@ -67,6 +67,31 @@ data class HomeUiState(
 
     internal fun hasSelectedChannel(id: Int) =
         selectedChannelId == id && serverData?.channels?.any { it.id == id } == true
+
+    /** A deletion and a missed deletion discovered on reconnect must leave the same panel visible. */
+    internal fun withAvailableChannels(data: JoinServerData, restoredVoiceChannelId: Int? = null): HomeUiState {
+        fun exists(id: Int) = data.channels.any { it.id == id }
+
+        // Restore a call only when there was no selection. Never switch to a different DM.
+        val serverId = (selectedServerChannelId ?: restoredVoiceChannelId)?.takeIf(::exists)
+            ?: data.channels.firstOrNull { !it.isVoice && !it.isDm }?.id
+        val dmId = selectedDmChannelId?.takeIf(::exists)
+        val panel = when {
+            activePanel == HomePanel.SERVER_CHAT && serverId == null -> HomePanel.SERVER_LIST
+            activePanel == HomePanel.DM_CHAT && dmId == null -> HomePanel.DMS_LIST
+            else -> activePanel
+        }
+        val sameChannel = selectedChannelId == (if (isDmsListSelected) dmId else serverId)
+        return copy(
+            serverData = data,
+            selectedServerChannelId = serverId,
+            selectedDmChannelId = dmId,
+            activePanel = panel,
+            selectedMessageId = if (sameChannel) selectedMessageId else null,
+            isViewingVoiceChat = sameChannel && isViewingVoiceChat,
+            isChatFullScreen = panel == activePanel && isChatFullScreen
+        )
+    }
 }
 
 // viewModel for the home/server screen
@@ -211,10 +236,10 @@ class HomeViewModel : ViewModel() {
                 reconnectBannerJob = null
 
                 val data = state.serverData
-                // A deletion event may have been missed while disconnected. Revalidate both
-                // the capture and the selection before restoring the chat behind the camera.
-                fun isAvailable(id: Int) = data.channels.any { it.id == id }
-                _uiState.value.cameraChannelId?.takeUnless(::isAvailable)?.let(::cancelDeletedCapture)
+                // A deletion event may have been missed while disconnected.
+                _uiState.value.cameraChannelId?.let { id ->
+                    if (data.channels.none { it.id == id }) cancelDeletedCapture(id)
+                }
                 
                 // parse string-keyed map into Int-keyed map for readStates
                 val initialReadStates = data.readStates?.mapNotNull { (key, value) ->
@@ -236,17 +261,11 @@ class HomeViewModel : ViewModel() {
                 val effectiveServerData = if (effectiveVoiceMap != null) data.copy(voiceMap = effectiveVoiceMap) else data
 
                 _uiState.update {
-                    it.copy(
+                    it.withAvailableChannels(effectiveServerData, restoredVoiceChannelId).copy(
                         isLoading = false,
                         errorMessage = null,
                         reconnectAttempts = 0,
-                        serverData = effectiveServerData,
-                        readStates = initialReadStates,
-                        selectedServerChannelId = it.selectedServerChannelId?.takeIf(::isAvailable)
-                            ?: restoredVoiceChannelId?.takeIf(::isAvailable)
-                            ?: data.channels.firstOrNull { ch -> !ch.isVoice && !ch.isDm }?.id,
-                        selectedDmChannelId = it.selectedDmChannelId?.takeIf(::isAvailable),
-                        isDmsListSelected = it.isDmsListSelected
+                        readStates = initialReadStates
                     )
                 }
             }
@@ -328,20 +347,7 @@ class HomeViewModel : ViewModel() {
                 is ServerEvent.ChannelDeleted -> {
                     Log.d(TAG, "[EVENT] channels.onDelete: id=${event.channelId}")
                     val newChannels = data.channels.filter { it.id != event.channelId }
-                    state.copy(
-                        serverData = data.copy(channels = newChannels),
-                        // if the active channel was deleted, fall back to the first available one
-                        selectedServerChannelId = if (state.selectedServerChannelId == event.channelId) {
-                            newChannels.firstOrNull { !it.isVoice && !it.isDm }?.id
-                        } else {
-                            state.selectedServerChannelId
-                        },
-                        selectedDmChannelId = if (state.selectedDmChannelId == event.channelId) {
-                            null
-                        } else {
-                            state.selectedDmChannelId
-                        }
-                    )
+                    state.withAvailableChannels(data.copy(channels = newChannels))
                 }
 
                 is ServerEvent.ChannelUpdated -> {
