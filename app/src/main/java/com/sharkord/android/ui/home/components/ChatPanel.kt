@@ -78,6 +78,10 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.ContentCopy
 
 
+// Chat and its capture dialog must deliver to the same per-channel draft.
+@Composable
+internal fun chatViewModelFor(channelId: Int): ChatViewModel = viewModel(key = "chat_$channelId")
+
 /**
  * Displays a channel and its attachment viewer. The chat stays composed behind the viewer
  * so dismissal can reveal the selected attachment before animating back to its thumbnail.
@@ -101,6 +105,7 @@ import androidx.compose.material.icons.filled.ContentCopy
  * @param onBackClick Returns from the chat when no overlay handles Back.
  * @param onUserClick Opens the profile for the supplied user ID.
  * @param onChannelClick Navigates to the supplied channel ID.
+ * @param onOpenCamera Opens the capture dialog for this channel.
  * @param modifier Applied to the panel containing the chat and viewer.
  * @param viewModel Owns chat state and the selected attachment for this channel.
  * @param panelSwipeModifier Handles swipes from the chat to move the adjacent panel.
@@ -128,8 +133,9 @@ fun ChatPanel(
     onBackClick: () -> Unit,
     onUserClick: (Int) -> Unit = {},
     onChannelClick: (Int) -> Unit = {},
+    onOpenCamera: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    viewModel: ChatViewModel = viewModel(key = "chat_$channelId"),
+    viewModel: ChatViewModel = chatViewModelFor(channelId),
     panelSwipeModifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -624,6 +630,7 @@ fun ChatPanel(
 
             // input Bar
             ChatInputBar(
+                onOpenCamera = onOpenCamera,
                 channelName = channelName,
                 users = users,
                 roles = roles,

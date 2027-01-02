@@ -3,25 +3,31 @@ package com.sharkord.android.ui.home.components.chat
 import java.io.File
 
 /** One dialog owns the outputs until a single file is handed to chat. All callbacks run on main. */
-internal class CameraCaptureSession(private val onCaptured: (String, File) -> Unit) {
+internal class CameraCaptureSession(
+    private val channelId: Int,
+    private val onFinish: (Int) -> Boolean,
+    private val onCaptured: (String, File) -> Unit
+) {
     var closed = false
         private set
     private var cancelExport: (() -> Unit)? = null
 
-    fun cancel() {
-        if (closed) return
+    private fun finish(): Boolean {
+        if (closed) return false
         closed = true
-        cancelExport?.invoke()
+        return onFinish(channelId)
+    }
+
+    fun cancel() {
+        finish()
+        val cancel = cancelExport
         cancelExport = null
+        cancel?.invoke()
     }
 
     fun deliver(name: String, file: File) {
-        if (closed) {
-            file.delete()
-            return
-        }
-        closed = true
-        onCaptured(name, file)
+        // Deletion can arrive before Compose disposes the dialog.
+        if (finish()) onCaptured(name, file) else file.delete()
     }
 
     fun startExport(original: File, compressed: File, cancel: () -> Unit) {

@@ -53,6 +53,7 @@ import com.sharkord.android.data.network.SharkordClient
 import com.sharkord.android.ui.components.rememberAsyncImagePainter
 import com.sharkord.android.ui.components.rememberExtendedImageState
 import com.sharkord.android.ui.home.components.*
+import com.sharkord.android.ui.home.components.chat.CameraCaptureDialog
 import com.sharkord.android.ui.theme.SharkordTheme
 import kotlinx.coroutines.launch
 
@@ -79,6 +80,17 @@ fun HomeScreen(
     // initial connection
     LaunchedEffect(Unit) {
         viewModel.connect()
+    }
+
+    uiState.cameraChannelId?.let { channelId ->
+        key(channelId) {
+            val chat = chatViewModelFor(channelId)
+            CameraCaptureDialog(
+                channelId = channelId,
+                onFinish = viewModel::finishCamera,
+                onCaptured = { name, uri -> chat.uploadAndAttachFile(context, name, uri.toString()) }
+            )
+        }
     }
 
     // theme colors
@@ -338,7 +350,7 @@ fun HomeScreen(
                     ) { isDms -> if (isDms) 0f else 1f }
 
                     // LAYER 1: CHAT PANEL (BOTTOM)
-                    val activeChannelId = if (uiState.isDmsListSelected) uiState.selectedDmChannelId else uiState.selectedServerChannelId
+                    val activeChannelId = uiState.selectedChannelId
                     val isDmSelected = uiState.isDmsListSelected
                     if (activeChannelId != null) {
                         val activeChannel = data.channels.find { it.id == activeChannelId }
@@ -447,6 +459,7 @@ fun HomeScreen(
                                 // chat Panel (underneath)
                                 ChatPanel(
                                     channelId = activeChannelId,
+                                    onOpenCamera = { viewModel.openCamera(activeChannelId) },
                                     // Measure overlap from the chat's left edge. At the split the
                                     // viewer already fits the narrower chat, so coveredLeft is zero.
                                     coveredLeft = (screenWidthPx + vActiveOffset - with(density) { voiceChatOffsetDp.toPx() })
@@ -705,6 +718,7 @@ fun HomeScreen(
                             } else 0.dp
                             ChatPanel(
                                 channelId = activeChannelId,
+                                onOpenCamera = { viewModel.openCamera(activeChannelId) },
                                 // Subtract the space already reserved for the list so the viewer
                                 // excludes only the part of the list that overlaps the chat.
                                 coveredLeft = (activeSwipeOffset + screenWidthPx - with(density) { chatOffsetDp.toPx() })

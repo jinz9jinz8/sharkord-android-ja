@@ -2,8 +2,10 @@ package com.sharkord.android.ui.home
 
 import android.content.Context
 import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sharkord.android.R
 import com.sharkord.android.data.model.JoinServerData
 import com.sharkord.android.data.network.ConnectionState
 import com.sharkord.android.data.network.ServerEvent
@@ -15,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.google.gson.Gson
@@ -34,6 +37,7 @@ data class HomeUiState(
     val isLoading: Boolean = true,
     val serverData: JoinServerData? = null,
     val selectedServerChannelId: Int? = null,
+    val cameraChannelId: Int? = null,
     val selectedDmChannelId: Int? = null,
     val isDmsListSelected: Boolean = false,
     val selectedMessageId: Int? = null,
@@ -58,7 +62,12 @@ data class HomeUiState(
     val isViewingVoiceChat: Boolean = false,
     val isChatFullScreen: Boolean = false,
     val isEmojiPickerOpen: Boolean = false
-)
+) {
+    val selectedChannelId: Int? get() = if (isDmsListSelected) selectedDmChannelId else selectedServerChannelId
+
+    internal fun hasSelectedChannel(id: Int) =
+        selectedChannelId == id && serverData?.channels?.any { it.id == id } == true
+}
 
 // viewModel for the home/server screen
 // extracts all business logic and state management from HomeScreen,
@@ -190,7 +199,7 @@ class HomeViewModel : ViewModel() {
 
     // connection State Handling
 
-    private fun handleConnectionStateChange(state: ConnectionState) {
+    internal fun handleConnectionStateChange(state: ConnectionState) {
         when (state) {
             is ConnectionState.Connected -> {
                 if (hasPlayedDisconnectSound) {
@@ -202,6 +211,10 @@ class HomeViewModel : ViewModel() {
                 reconnectBannerJob = null
 
                 val data = state.serverData
+                // A deletion event may have been missed while disconnected. Revalidate both
+                // the capture and the selection before restoring the chat behind the camera.
+                fun isAvailable(id: Int) = data.channels.any { it.id == id }
+                _uiState.value.cameraChannelId?.takeUnless(::isAvailable)?.let(::cancelDeletedCapture)
                 
                 // parse string-keyed map into Int-keyed map for readStates
                 val initialReadStates = data.readStates?.mapNotNull { (key, value) ->
@@ -229,10 +242,10 @@ class HomeViewModel : ViewModel() {
                         reconnectAttempts = 0,
                         serverData = effectiveServerData,
                         readStates = initialReadStates,
-                        selectedServerChannelId = it.selectedServerChannelId
-                            ?: restoredVoiceChannelId
+                        selectedServerChannelId = it.selectedServerChannelId?.takeIf(::isAvailable)
+                            ?: restoredVoiceChannelId?.takeIf(::isAvailable)
                             ?: data.channels.firstOrNull { ch -> !ch.isVoice && !ch.isDm }?.id,
-                        selectedDmChannelId = it.selectedDmChannelId,
+                        selectedDmChannelId = it.selectedDmChannelId?.takeIf(::isAvailable),
                         isDmsListSelected = it.isDmsListSelected
                     )
                 }
@@ -293,7 +306,9 @@ class HomeViewModel : ViewModel() {
     // applies a typed [ServerEvent] as an incremental mutation to [HomeUiState.serverData]
     // mirrors the web client's per-domain action handlers (channels/actions.ts,
     // users/actions.ts, etc.) but expressed as direct state transformations
-    private fun applyServerEvent(event: ServerEvent) {
+    internal fun applyServerEvent(event: ServerEvent) {
+        // Invalidate the capture before selecting the fallback channel, even before recomposition.
+        if (event is ServerEvent.ChannelDeleted) cancelDeletedCapture(event.channelId)
         _uiState.update { state ->
             val data = state.serverData ?: return@update state
 
@@ -654,7 +669,35 @@ class HomeViewModel : ViewModel() {
 
     // UI actions
 
+    internal fun openCamera(channelId: Int) {
+        _uiState.update { state ->
+            if (state.cameraChannelId == null && state.hasSelectedChannel(channelId)) {
+                state.copy(cameraChannelId = channelId)
+            } else state
+        }
+    }
+
+    /** Release the navigation guard and check the live destination before handing a file to chat. */
+    internal fun finishCamera(channelId: Int): Boolean {
+        val state = _uiState.getAndUpdate {
+            if (it.cameraChannelId == channelId) it.copy(cameraChannelId = null) else it
+        }
+        return state.cameraChannelId == channelId && state.hasSelectedChannel(channelId)
+    }
+
+    private fun cancelDeletedCapture(channelId: Int) {
+        if (_uiState.value.cameraChannelId != channelId) return
+        finishCamera(channelId)
+        Toast.makeText(SharkordClient.applicationContext, R.string.camera_channelDeleted, Toast.LENGTH_SHORT).show()
+    }
+
     fun selectChannel(channelId: Int, messageId: Int? = null, navigateToChat: Boolean = true) {
+        // Notifications can navigate behind the camera dialog. Leave the other channel unread.
+        val cameraChannelId = _uiState.value.cameraChannelId
+        if (cameraChannelId != null && cameraChannelId != channelId) {
+            Toast.makeText(SharkordClient.applicationContext, R.string.camera_cannotSwitchChannel, Toast.LENGTH_SHORT).show()
+            return
+        }
         val channel = _uiState.value.serverData?.channels?.find { it.id == channelId }
         val isDm = channel?.isDm == true
         val isVoice = channel?.isVoice == true

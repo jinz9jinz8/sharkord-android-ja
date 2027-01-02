@@ -62,17 +62,21 @@ import com.sharkord.android.data.network.SharkordClient
 
 @Composable
 internal fun CameraCaptureDialog(
-    onCaptured: (String, Uri) -> Unit,
-    onClose: () -> Unit
+    channelId: Int,
+    onFinish: (Int) -> Boolean,
+    onCaptured: (String, Uri) -> Unit
 ) {
-    val deliver by rememberUpdatedState(onCaptured)
-    val session = remember { CameraCaptureSession { name, file -> deliver(name, Uri.fromFile(file)) } }
-    // Invalidate synchronously on Back or Close. Finalize can run before the next composition.
-    val dismiss = {
-        session.cancel()
-        onClose()
+    // Keep the original channel and its upload callback together for the entire capture.
+    val session = remember(channelId) {
+        CameraCaptureSession(channelId, onFinish) { name, file ->
+            onCaptured(name, Uri.fromFile(file))
+        }
     }
-    DisposableEffect(session) { onDispose { session.cancel() } }
+    // Invalidate synchronously on Back or Close. Finalize can run before the next composition.
+    val dismiss = session::cancel
+    DisposableEffect(session) {
+        onDispose { session.cancel() }
+    }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CameraCaptureScreen(session, dismiss)
     }

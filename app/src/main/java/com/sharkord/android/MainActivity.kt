@@ -176,6 +176,8 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent) {
         if (intent.hasExtra("target_channel_id")) {
             val channelId = intent.getIntExtra("target_channel_id", -1)
+            // A rejected notification jump must not replay when the activity is recreated.
+            intent.removeExtra("target_channel_id")
             if (channelId != -1) {
                 com.sharkord.android.ui.navigation.MessageNavigationManager.jumpToChannel(channelId)
             }

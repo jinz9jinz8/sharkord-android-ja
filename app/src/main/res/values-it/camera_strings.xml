@@ -1,4 +1,6 @@
 <resources>
     <string name="camera_unavailable">Fotocamera non disponibile</string>
     <string name="camera_permissionRequired">Consenti l’accesso alla fotocamera per scattare una foto.</string>
+    <string name="camera_cannotSwitchChannel">Non puoi cambiare canale mentre la fotocamera è aperta.</string>
+    <string name="camera_channelDeleted">Acquisizione annullata perché il canale è stato eliminato.</string>
 </resources>

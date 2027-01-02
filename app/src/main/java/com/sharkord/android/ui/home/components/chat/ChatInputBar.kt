@@ -131,6 +131,7 @@ fun ChatInputBar(
     onCancelReply: () -> Unit,
     onCancelEdit: () -> Unit,
     onFileUpload: (String, String) -> Unit,
+    onOpenCamera: (() -> Unit)? = null,
     onRemoveAttachment: (String) -> Unit,
     onSendAudioRecording: (String, ByteArray) -> Unit,
     isEmojiPickerOpen: Boolean = false,
@@ -158,7 +159,6 @@ fun ChatInputBar(
     // attachment Menu State
     val cameras = rememberCameraAvailability()
     var isAttachmentMenuOpen by remember { mutableStateOf(false) }
-    var showCameraCapture by remember { mutableStateOf(false) }
 
     val startRecording: () -> Unit = {
         try {
@@ -729,10 +729,10 @@ fun ChatInputBar(
             exit = fadeOut() + shrinkVertically()
         ) {
             AttachmentMenu(
-                hasCamera = cameras?.hasFrontOrBack == true,
+                hasCamera = onOpenCamera != null && cameras?.hasFrontOrBack == true,
                 onCameraClick = {
                     isAttachmentMenuOpen = false
-                    showCameraCapture = true
+                    onOpenCamera?.invoke()
                 },
                 onGalleryClick = {
                     isAttachmentMenuOpen = false
@@ -1232,16 +1232,6 @@ fun ChatInputBar(
                 }
             }
         }
-    }
-
-    if (showCameraCapture) {
-        CameraCaptureDialog(
-            onCaptured = { name, uri ->
-                showCameraCapture = false
-                onFileUpload(name, uri.toString())
-            },
-            onClose = { showCameraCapture = false }
-        )
     }
 }
 
