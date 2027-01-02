@@ -516,13 +516,14 @@ fun SliderControl(
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val range = min.toFloat()..max.toFloat()
+            val hasRange = min.toFloat() < max.toFloat()
+            val range = if (hasRange) min.toFloat()..max.toFloat() else 0f..1f
             val sliderState = remember(range) { SliderState(value.toFloat(), trackRange = range) }
-            sliderState.value = value.toFloat()
+            sliderState.value = if (hasRange) value.toFloat() else range.start
             Slider(
                 state = sliderState,
                 onValueChange = { onValueChange(it.toLong()) },
-                enabled = enabled,
+                enabled = enabled && hasRange,
                 colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
                 modifier = Modifier.weight(1f)
             )

@@ -1,6 +1,9 @@
 package com.sharkord.android.ui.components
 
 import android.content.ClipData
+import android.content.ClipDescription
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.ClipEntry
@@ -18,7 +21,16 @@ internal fun rememberCopyRecoveryCode(): (String) -> Unit {
     val copied = stringResource(R.string.common_copied)
     return { code ->
         scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Recovery code", code)))
+            val clip = ClipData.newPlainText("Recovery code", code)
+            clip.description.extras = PersistableBundle().apply {
+                val sensitiveKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ClipDescription.EXTRA_IS_SENSITIVE
+                } else {
+                    "android.content.extra.IS_SENSITIVE"
+                }
+                putBoolean(sensitiveKey, true)
+            }
+            clipboard.setClipEntry(ClipEntry(clip))
             android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
         }
     }

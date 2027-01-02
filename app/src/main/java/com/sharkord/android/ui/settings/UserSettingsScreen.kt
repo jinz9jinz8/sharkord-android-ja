@@ -6,7 +6,6 @@ import com.sharkord.android.ui.components.rememberCopyRecoveryCode
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import com.sharkord.android.ui.theme.SharkordTheme
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -231,8 +230,6 @@ fun UserSettingsScreen(
     }
 }
 
-private enum class ProfileImageTarget { AVATAR, BANNER }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileTabContent(
@@ -249,41 +246,19 @@ fun ProfileTabContent(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     
-    var imageTarget by rememberSaveable { mutableStateOf<ProfileImageTarget?>(null) }
-    
-    fun uploadImage(uri: Uri) {
-        when (imageTarget) {
-            ProfileImageTarget.AVATAR -> viewModel.uploadAvatar(context, uri)
-            ProfileImageTarget.BANNER -> viewModel.uploadBanner(context, uri)
-            null -> return
-        }
-        imageTarget = null
-    }
-
-    val takePhoto = rememberTakePhotoLauncher(::uploadImage)
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { uploadImage(it) }
-    }
-
-    imageTarget?.let { target ->
-        ModalBottomSheet(
-            onDismissRequest = { imageTarget = null },
-            containerColor = cardColor
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(if (target == ProfileImageTarget.AVATAR) "Update Avatar" else "Update Banner", color = foregroundText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Spacer(modifier = Modifier.height(16.dp))
-                TakePhotoOption(primaryText, takePhoto)
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { galleryLauncher.launch("image/*") }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Image, contentDescription = null, tint = primaryText)
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text(stringResource(R.string.settings_chooseFromGallery), color = primaryText)
-                }
-                Spacer(modifier = Modifier.height(32.dp))
-            }
+    var imageTarget by rememberSaveable { mutableStateOf<ImageTarget?>(null) }
+    SettingsImagePicker(
+        target = imageTarget,
+        hasCamera = rememberCameraAvailability()?.hasCamera == true,
+        cardColor = cardColor,
+        foregroundText = foregroundText,
+        primaryText = primaryText,
+        onDismiss = { imageTarget = null }
+    ) { target, image ->
+        when (target) {
+            ImageTarget.AVATAR -> viewModel.uploadAvatar(context, image)
+            ImageTarget.BANNER -> viewModel.uploadBanner(context, image)
+            ImageTarget.SERVER_LOGO -> error("Unexpected server image in profile picker")
         }
     }
 
@@ -295,7 +270,7 @@ fun ProfileTabContent(
                     .size(80.dp)
                     .clip(CircleShape)
                     .background(SharkordTheme.colors.cardColor)
-                    .clickable { imageTarget = ProfileImageTarget.AVATAR },
+                    .clickable { imageTarget = ImageTarget.AVATAR },
                 contentAlignment = Alignment.Center
             ) {
                 val avatarUrl = SharkordClient.getFileUrl(uiState.user?.avatar)
@@ -329,7 +304,7 @@ fun ProfileTabContent(
                         com.sharkord.android.utils.ColorUtils.parseColorOrNull(bannerColor) ?: SharkordTheme.colors.cardColor
                     )
                     .border(1.dp, SharkordTheme.colors.dividerColor, RoundedCornerShape(8.dp))
-                    .clickable { imageTarget = ProfileImageTarget.BANNER },
+                    .clickable { imageTarget = ImageTarget.BANNER },
                 contentAlignment = Alignment.Center
             ) {
                 val bannerUrl = SharkordClient.getFileUrl(uiState.user?.banner)
@@ -553,7 +528,8 @@ fun DevicesTabContent(viewModel: UserSettingsViewModel, cardColor: Color, foregr
     }
     
     val display = androidx.compose.ui.platform.LocalView.current.display
-    val availableScreenShareFpsList = remember(display) {
+    // The same display can report a different refresh rate the next time the menu opens.
+    val availableScreenShareFpsList = remember(display, expandedScreenShareFps) {
         try {
             val maxRefreshRate = display?.refreshRate?.toInt() ?: 60
             val fpsList = mutableListOf(maxRefreshRate, 120, 60, 30, 15)
@@ -567,6 +543,8 @@ fun DevicesTabContent(viewModel: UserSettingsViewModel, cardColor: Color, foregr
     var availableBackFormats by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(cameras) {
+        availableFrontFormats = emptyList()
+        availableBackFormats = emptyList()
         if (!cameras.hasFrontOrBack) return@LaunchedEffect
         try {
             val enumerator: CameraEnumerator = if (Camera2Enumerator.isSupported(context)) {
@@ -575,6 +553,9 @@ fun DevicesTabContent(viewModel: UserSettingsViewModel, cardColor: Color, foregr
                 Camera1Enumerator(true)
             }
             for (name in enumerator.deviceNames) {
+                val front = enumerator.isFrontFacing(name)
+                val back = enumerator.isBackFacing(name)
+                if (!front && !back) continue
                 val formats = enumerator.getSupportedFormats(name)
                 val formatsByFps = formats.groupBy { it.framerate.max / 1000 }
                 val filteredFormats = mutableListOf<String>()
@@ -601,9 +582,9 @@ fun DevicesTabContent(viewModel: UserSettingsViewModel, cardColor: Color, foregr
                         parts[1].replace("fps", "").trim().toInt()
                     })
                     
-                if (enumerator.isFrontFacing(name) && availableFrontFormats.isEmpty()) {
+                if (front && availableFrontFormats.isEmpty()) {
                     availableFrontFormats = combinedList
-                } else if (!enumerator.isFrontFacing(name) && availableBackFormats.isEmpty()) {
+                } else if (back && availableBackFormats.isEmpty()) {
                     availableBackFormats = combinedList
                 }
             }
@@ -1417,7 +1398,7 @@ fun AppSettingsTabContent(viewModel: UserSettingsViewModel, cardColor: Color, fo
             Text(displaySize, color = accentColor, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.height(8.dp))
-        val sliderState = rememberSliderState(trackRange = 50f..10000f)
+        val sliderState = rememberSliderState(value = maxDiskCacheMb.toFloat(), trackRange = 50f..10000f)
         sliderState.value = maxDiskCacheMb.toFloat()
         Slider(
             state = sliderState,

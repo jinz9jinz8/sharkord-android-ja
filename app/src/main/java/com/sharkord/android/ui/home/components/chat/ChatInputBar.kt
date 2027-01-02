@@ -1,6 +1,7 @@
 package com.sharkord.android.ui.home.components.chat
 
 import android.annotation.SuppressLint
+import com.sharkord.android.ui.components.rememberCameraAvailability
 import com.sharkord.android.utils.vibrateBriefly
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import com.sharkord.android.ui.theme.SharkordTheme
@@ -155,6 +156,7 @@ fun ChatInputBar(
     var audioFilepath by remember { mutableStateOf<String?>(null) }
     
     // attachment Menu State
+    val cameras = rememberCameraAvailability()
     var isAttachmentMenuOpen by remember { mutableStateOf(false) }
     var showCameraCapture by remember { mutableStateOf(false) }
 
@@ -727,6 +729,7 @@ fun ChatInputBar(
             exit = fadeOut() + shrinkVertically()
         ) {
             AttachmentMenu(
+                hasCamera = cameras?.hasFrontOrBack == true,
                 onCameraClick = {
                     isAttachmentMenuOpen = false
                     showCameraCapture = true
@@ -1232,24 +1235,13 @@ fun ChatInputBar(
     }
 
     if (showCameraCapture) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { showCameraCapture = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            CameraCaptureScreen(
-                onPhotoCaptured = { name, uri ->
-                    showCameraCapture = false
-                    onFileUpload(name, uri.toString())
-                },
-                onVideoCaptured = { name, uri ->
-                    showCameraCapture = false
-                    onFileUpload(name, uri.toString())
-                },
-                onClose = {
-                    showCameraCapture = false
-                }
-            )
-        }
+        CameraCaptureDialog(
+            onCaptured = { name, uri ->
+                showCameraCapture = false
+                onFileUpload(name, uri.toString())
+            },
+            onClose = { showCameraCapture = false }
+        )
     }
 }
 

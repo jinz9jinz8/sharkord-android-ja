@@ -1,6 +1,5 @@
 package com.sharkord.android.ui.home.components.chat
 
-import com.sharkord.android.ui.components.rememberCameraAvailability
 import com.sharkord.android.ui.theme.SharkordTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +13,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun AttachmentMenu(
+    hasCamera: Boolean,
     onCameraClick: () -> Unit,
     onGalleryClick: () -> Unit,
     onFilesClick: () -> Unit,
@@ -39,11 +40,13 @@ fun AttachmentMenu(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (rememberCameraAvailability()?.hasFrontOrBack == true) {
+        // Keep the gallery and file targets fixed until this menu closes.
+        if (remember { hasCamera }) {
             AttachmentMenuItem(
                 icon = Icons.Default.CameraAlt,
                 label = "Camera",
                 onClick = onCameraClick,
+                enabled = hasCamera,
                 color = Color(0xFFE91E63)
             )
         }
@@ -67,7 +70,8 @@ private fun AttachmentMenuItem(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    color: Color
+    color: Color,
+    enabled: Boolean = true
 ) {
     val textPrimary = SharkordTheme.colors.primaryText
 
@@ -75,7 +79,7 @@ private fun AttachmentMenuItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(8.dp)
     ) {
         Box(

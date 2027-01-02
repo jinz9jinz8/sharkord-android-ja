@@ -2,6 +2,8 @@ package com.sharkord.android.ui.components
 
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.compose.runtime.Composable
@@ -9,7 +11,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.getSystemService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /** Lens directions exposed by the device. Multiple cameras facing the same way count as one. */
 internal data class CameraAvailability(
@@ -50,14 +57,28 @@ internal data class CameraAvailability(
 internal fun rememberCameraAvailability(): CameraAvailability? {
     val context = LocalContext.current
     return produceState<CameraAvailability?>(null, context) {
-        value = withContext(Dispatchers.IO) {
-            val manager = context.getSystemService<CameraManager>() ?: return@withContext CameraAvailability.None
-            val ids = try {
-                manager.cameraIdList
+        val manager = context.getSystemService<CameraManager>()
+        if (manager == null) {
+            value = CameraAvailability.None
+            return@produceState
+        }
+        // Availability also changes when an app opens a lens. Reinspect only when IDs change.
+        callbackFlow {
+            val callback = object : CameraManager.AvailabilityCallback() {
+                override fun onCameraAvailable(cameraId: String) { trySend(Unit) }
+                override fun onCameraUnavailable(cameraId: String) { trySend(Unit) }
+            }
+            manager.registerAvailabilityCallback(callback, Handler(Looper.getMainLooper()))
+            trySend(Unit)
+            awaitClose { manager.unregisterAvailabilityCallback(callback) }
+        }.conflate().map {
+            try {
+                manager.cameraIdList.toList()
             } catch (e: Exception) {
                 Log.w("CameraAvailability", "Cannot list cameras", e)
-                return@withContext CameraAvailability.None
+                emptyList()
             }
+        }.distinctUntilChanged().map { ids ->
             val facings = ids.mapNotNull { id ->
                 try {
                     manager.getCameraCharacteristics(id)[CameraCharacteristics.LENS_FACING]
@@ -67,6 +88,6 @@ internal fun rememberCameraAvailability(): CameraAvailability? {
                 }
             }
             CameraAvailability.fromLensFacings(facings)
-        }
+        }.flowOn(Dispatchers.IO).collect { value = it }
     }.value
 }

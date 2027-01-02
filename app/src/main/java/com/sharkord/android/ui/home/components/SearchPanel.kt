@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,7 +26,6 @@ import com.sharkord.android.data.model.UnifiedMessageResult
 import com.sharkord.android.data.model.UnifiedFileResult
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
@@ -245,7 +245,8 @@ private fun MessageResultContent(
     primaryText: Color,
     foregroundText: Color
 ) {
-    val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val dateFormatter = remember(locale) { SimpleDateFormat("MMM d, yyyy HH:mm", locale) }
     val author = users.find { it.id == result.item.userId }
     
     Row(
@@ -323,7 +324,8 @@ private fun FileResultContent(
     primaryText: Color,
     foregroundText: Color
 ) {
-    val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val dateFormatter = remember(locale) { SimpleDateFormat("MMM d, yyyy HH:mm", locale) }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(

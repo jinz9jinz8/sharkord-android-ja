@@ -789,7 +789,6 @@ fun HomeScreen(
                     Box(modifier = Modifier
                         .then(if (isTablet) Modifier.width(dmsWidthTabletDp).fillMaxHeight() else Modifier.fillMaxSize())
                         .offset(x = dmsOffsetDp)
-                        .imePadding()
                         .alpha(dmsAlpha)
                         .zIndex(if (uiState.isDmsListSelected) 1f else 0f)
                     ) {
@@ -877,7 +876,6 @@ fun HomeScreen(
                         modifier = Modifier
                             .then(if (isTablet) Modifier.width(channelsWidthTabletDp).fillMaxHeight() else Modifier.fillMaxSize())
                             .offset(x = channelsOffsetDp)
-                            .imePadding()
                             .background(bgColor)
                             .alpha(serverAlpha)
                             .zIndex(if (uiState.isDmsListSelected) 0f else 1f)
@@ -903,6 +901,7 @@ fun HomeScreen(
                                     strokeWidth = strokeWidth
                                 )
                             }
+                            .imePadding()
                             .pointerInput(uiState.activePanel, screenWidthPx, splitOffset, isTablet, isCurrentServerChannelVoice) {
                                 if (uiState.activePanel == HomePanel.SERVER_LIST || (isTablet && uiState.activePanel == HomePanel.SERVER_CHAT && !isCurrentServerChannelVoice)) {
                                     var totalDrag = 0f

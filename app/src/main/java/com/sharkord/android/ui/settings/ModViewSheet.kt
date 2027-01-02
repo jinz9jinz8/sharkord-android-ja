@@ -137,6 +137,37 @@ private fun ModViewMainContent(
 }
 
 @Composable
+internal fun ModDeleteUserDialog(user: User, onDismiss: () -> Unit, onDelete: (Boolean) -> Unit) {
+    var wipeData by remember(user.id) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_deleteUserTitle, user.name)) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = wipeData, onCheckedChange = { wipeData = it })
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_wipeAllDataLabel), color = SharkordTheme.colors.foregroundText)
+                }
+                if (wipeData) {
+                    Text(stringResource(R.string.settings_wipeAllDataDesc1), color = Color.Red, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                } else {
+                    Text(stringResource(R.string.settings_wipeAllDataDesc2), color = SharkordTheme.colors.primaryText.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDelete(wipeData) }) {
+                Text(stringResource(R.string.common_delete), color = Color.Red)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
+@Composable
 private fun ModViewHeader(
     data: ModViewData,
     uiState: ServerSettingsUiState,
@@ -153,9 +184,8 @@ private fun ModViewHeader(
     var showKickDialog by remember { mutableStateOf(false) }
     var showBanDialog by remember { mutableStateOf(false) }
     var showAssignRoleDialog by remember { mutableStateOf(false) }
-    var showDeleteUserDialog by remember { mutableStateOf(false) }
+    var showDeleteUserDialog by remember(user.id) { mutableStateOf(false) }
     var showResetCodeConfirmDialog by remember { mutableStateOf(false) }
-    var wipeData by remember { mutableStateOf(false) }
     var reasonInput by remember { mutableStateOf("") }
     val copyRecoveryCode = rememberCopyRecoveryCode()
 
@@ -303,34 +333,11 @@ private fun ModViewHeader(
     }
 
     if (showDeleteUserDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteUserDialog = false },
-            title = { Text(stringResource(R.string.settings_deleteUserTitle, user.name)) },
-            text = {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = wipeData, onCheckedChange = { wipeData = it })
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_wipeAllDataLabel), color = SharkordTheme.colors.foregroundText)
-                    }
-                    if (wipeData) {
-                        Text(stringResource(R.string.settings_wipeAllDataDesc1), color = Color.Red, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                    } else {
-                        Text(stringResource(R.string.settings_wipeAllDataDesc2), color = SharkordTheme.colors.primaryText.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteUser(user.id, wipeData)
-                    showDeleteUserDialog = false
-                    onDismissRequest()
-                }) { Text(stringResource(R.string.common_delete), color = Color.Red) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteUserDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+        ModDeleteUserDialog(user, onDismiss = { showDeleteUserDialog = false }) { wipeData ->
+            showDeleteUserDialog = false
+            viewModel.deleteUser(user.id, wipeData)
+            onDismissRequest()
+        }
     }
 
     // banner

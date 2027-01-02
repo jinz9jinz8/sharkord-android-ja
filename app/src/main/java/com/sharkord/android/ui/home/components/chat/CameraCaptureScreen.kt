@@ -2,8 +2,8 @@ package com.sharkord.android.ui.home.components.chat
 
 import com.sharkord.android.ui.components.CameraAvailability
 import com.sharkord.android.ui.components.rememberCameraAvailability
-import com.sharkord.android.ui.theme.SharkordTheme
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
@@ -51,17 +51,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import com.sharkord.android.data.network.SharkordClient
 
 @Composable
-fun CameraCaptureScreen(
-    onPhotoCaptured: (String, Uri) -> Unit,
-    onVideoCaptured: (String, Uri) -> Unit,
+internal fun CameraCaptureDialog(
+    onCaptured: (String, Uri) -> Unit,
     onClose: () -> Unit
 ) {
+    val deliver by rememberUpdatedState(onCaptured)
+    val session = remember { CameraCaptureSession { name, file -> deliver(name, Uri.fromFile(file)) } }
+    // Invalidate synchronously on Back or Close. Finalize can run before the next composition.
+    val dismiss = {
+        session.cancel()
+        onClose()
+    }
+    DisposableEffect(session) { onDispose { session.cancel() } }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        CameraCaptureScreen(session, dismiss)
+    }
+}
+
+@Composable
+private fun CameraCaptureScreen(session: CameraCaptureSession, onClose: () -> Unit) {
     val context = LocalContext.current
     // A lens may have disappeared since the attachment menu was opened.
     val cameras = rememberCameraAvailability()
@@ -102,11 +120,11 @@ fun CameraCaptureScreen(
     }
 
     if (hasPermissions) {
-        CameraPreviewContent(onPhotoCaptured, onVideoCaptured, onClose)
+        CameraPreviewContent(session, onClose)
     } else {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.camera_permissionsRequired), color = SharkordTheme.colors.foregroundText)
+                Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.camera_permissionsRequired), color = Color.White)
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(onClick = { 
                     permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
@@ -115,7 +133,7 @@ fun CameraCaptureScreen(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 TextButton(onClick = onClose) {
-                    Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.settings_close), color = SharkordTheme.colors.primaryText.copy(alpha = 0.6f))
+                    Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.settings_close), color = Color.White)
                 }
             }
         }
@@ -125,8 +143,7 @@ fun CameraCaptureScreen(
 @OptIn(UnstableApi::class)
 @Composable
 private fun CameraPreviewContent(
-    onPhotoCaptured: (String, Uri) -> Unit,
-    onVideoCaptured: (String, Uri) -> Unit,
+    session: CameraCaptureSession,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -135,6 +152,7 @@ private fun CameraPreviewContent(
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
     var isCompressing by remember { mutableStateOf(false) }
+    var takingPhoto by remember { mutableStateOf(false) }
     var preferFront by remember { mutableStateOf(false) }
     var canSwitch by remember { mutableStateOf(false) }
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
@@ -163,7 +181,7 @@ private fun CameraPreviewContent(
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             // The dialog can close while CameraX is initializing.
-            if (disposed) return@addListener
+            if (disposed || session.closed) return@addListener
             try {
                 val provider = future.get()
                 val cameras = CameraAvailability(
@@ -224,20 +242,21 @@ private fun CameraPreviewContent(
                 }
         )
 
-        val controlTint = if (boundCamera == null) Color.White else SharkordTheme.colors.foregroundText
         IconButton(
             onClick = onClose,
             modifier = Modifier.align(Alignment.TopStart).padding(top = 32.dp, start = 16.dp)
+                .zIndex(1f).background(Color.Black.copy(alpha = 0.6f), CircleShape)
         ) {
-            Icon(Icons.Default.Close, contentDescription = "Close", tint = controlTint)
+            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
         }
 
-        if (canSwitch && activeRecording == null && !isRecording && !isCompressing) {
+        if (canSwitch && activeRecording == null && !isRecording && !isCompressing && !takingPhoto) {
             IconButton(
                 onClick = { preferFront = !preferFront },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 16.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), CircleShape)
             ) {
-                Icon(Icons.Default.FlipCameraAndroid, contentDescription = "Flip Camera", tint = controlTint)
+                Icon(Icons.Default.FlipCameraAndroid, contentDescription = "Flip Camera", tint = Color.White)
             }
         }
 
@@ -263,7 +282,7 @@ private fun CameraPreviewContent(
                     .background(Color.Red.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.camera_recording), color = SharkordTheme.colors.foregroundText, fontWeight = FontWeight.Bold)
+                Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.camera_recording), color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -280,151 +299,81 @@ private fun CameraPreviewContent(
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = {
+                            if (session.closed || isCompressing || takingPhoto) return@detectTapGestures
                             if (activeRecording != null) {
                                 activeRecording?.stop()
                             } else {
-                                // Take Photo
+                                takingPhoto = true
                                 val mirror = lensFacing == androidx.camera.core.CameraSelector.LENS_FACING_FRONT
                                 imageCapture.targetRotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
                                 imageCapture.takePicture(
                                     ContextCompat.getMainExecutor(context),
                                     object : ImageCapture.OnImageCapturedCallback() {
                                         override fun onCaptureSuccess(image: androidx.camera.core.ImageProxy) {
-                                            val rawBitmap = image.toBitmap()
-                                            val rotationDegrees = image.imageInfo.rotationDegrees
-                                            val matrix = android.graphics.Matrix()
-                                            matrix.postRotate(rotationDegrees.toFloat())
-                                            
-                                            // mirror front camera
-                                            if (mirror) {
-                                                matrix.postScale(-1f, 1f)
+                                            try {
+                                                if (!session.closed) savePhoto(context, image, mirror, session)
+                                            } catch (e: Exception) {
+                                                Log.e("CameraCaptureScreen", "Cannot save photo", e)
+                                            } finally {
+                                                image.close()
+                                                takingPhoto = false
                                             }
-                                            
-                                            val rotatedBitmap = android.graphics.Bitmap.createBitmap(
-                                                rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true
-                                            )
-                                            
-                                            val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
-                                            
-                                            var quality = 95
-                                            var compressFormat = android.graphics.Bitmap.CompressFormat.JPEG
-                                            var extension = "jpg"
-                                            
-                                            if (SharkordClient.session.compressMedia) {
-                                                @Suppress("DEPRECATION")
-                                                compressFormat = android.graphics.Bitmap.CompressFormat.WEBP
-                                                extension = "webp"
-                                                quality = when (SharkordClient.session.mediaQuality) {
-                                                    "High" -> 90
-                                                    "Medium" -> 70
-                                                    "Low" -> 50
-                                                    else -> 70
-                                                }
-                                            }
-                                            
-                                            val file = File(context.cacheDir, "${name}.${extension}")
-                                            val outputStream = java.io.FileOutputStream(file)
-                                            
-                                            rotatedBitmap.compress(compressFormat, quality, outputStream)
-                                            outputStream.flush()
-                                            outputStream.close()
-                                            image.close()
-                                            
-                                            val savedUri = Uri.fromFile(file)
-                                            onPhotoCaptured("${name}.${extension}", savedUri)
                                         }
 
                                         override fun onError(exception: ImageCaptureException) {
-                                            Log.e("CameraCaptureScreen", "Photo capture failed", exception)
+                                            takingPhoto = false
+                                            if (!session.closed) Log.e("CameraCaptureScreen", "Photo capture failed", exception)
                                         }
                                     }
                                 )
                             }
                         },
                         onLongPress = {
-                            if (!isRecording && activeRecording == null) {
+                            if (!session.closed && !takingPhoto && !isCompressing && !isRecording && activeRecording == null) {
                                 // Start Video Recording
                                 val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
-                                val file = File(context.cacheDir, "${name}.mp4")
+                                val file = try {
+                                    File.createTempFile("recording_", ".mp4", context.cacheDir)
+                                } catch (e: IOException) {
+                                    Log.e("CameraCaptureScreen", "Cannot create recording", e)
+                                    return@detectTapGestures
+                                }
                                 val outputOptions = FileOutputOptions.Builder(file).build()
 
-                                val recording = videoCapture.output
-                                    .prepareRecording(context, outputOptions)
-                                    .apply {
-                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                            withAudioEnabled()
-                                        }
-                                    }
-                                    .start(ContextCompat.getMainExecutor(context)) { recordEvent ->
-                                        when (recordEvent) {
-                                            is VideoRecordEvent.Start -> {
-                                                isRecording = true
+                                activeRecording = try {
+                                    videoCapture.output
+                                        .prepareRecording(context, outputOptions)
+                                        .apply {
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                                withAudioEnabled()
                                             }
-                                            is VideoRecordEvent.Finalize -> {
-                                                activeRecording = null
-                                                isRecording = false
-                                                if (!recordEvent.hasError()) {
-                                                    if (SharkordClient.session.compressMedia) {
-                                                        isCompressing = true
-                                                        val compressedFile = File(context.cacheDir, "compressed_${name}.mp4")
-                                                        val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
-                                                        val editedMediaItem = EditedMediaItem.Builder(mediaItem).build()
-                                                        
-                                                        val codecName = SharkordClient.session.mediaCodec
-                                                        val mimeType = when (codecName) {
-                                                            "AV1" -> MimeTypes.VIDEO_AV1
-                                                            "HEVC" -> MimeTypes.VIDEO_H265
-                                                            else -> MimeTypes.VIDEO_H264
+                                        }
+                                        .start(ContextCompat.getMainExecutor(context)) { recordEvent ->
+                                            when (recordEvent) {
+                                                is VideoRecordEvent.Start -> {
+                                                    if (!session.closed) isRecording = true
+                                                }
+                                                is VideoRecordEvent.Finalize -> {
+                                                    activeRecording = null
+                                                    isRecording = false
+                                                    when {
+                                                        session.closed || recordEvent.hasError() -> file.delete()
+                                                        SharkordClient.session.compressMedia -> {
+                                                            isCompressing = true
+                                                            compressVideo(context, "$name.mp4", file, session) {
+                                                                isCompressing = false
+                                                            }
                                                         }
-                                                        
-                                                        val targetBitrate = when (SharkordClient.session.mediaQuality) {
-                                                            "High" -> 5_000_000 // 5 Mbps
-                                                            "Medium" -> 2_500_000 // 2.5 Mbps
-                                                            "Low" -> 1_000_000 // 1 Mbps
-                                                            else -> 2_500_000
-                                                        }
-                                                        
-                                                        val videoEncoderSettings = VideoEncoderSettings.Builder()
-                                                            .setBitrate(targetBitrate)
-                                                            .build()
-                                                        
-                                                        val encoderFactory = DefaultEncoderFactory.Builder(context)
-                                                            .setRequestedVideoEncoderSettings(videoEncoderSettings)
-                                                            .build()
-                                                        
-                                                        val transformer = Transformer.Builder(context)
-                                                            .setVideoMimeType(mimeType)
-                                                            .setEncoderFactory(encoderFactory)
-                                                            .addListener(object : Transformer.Listener {
-                                                                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                                                                    isCompressing = false
-                                                                    if (compressedFile.length() < file.length()) {
-                                                                        onVideoCaptured("compressed_${name}.mp4", Uri.fromFile(compressedFile))
-                                                                        file.delete()
-                                                                    } else {
-                                                                        compressedFile.delete()
-                                                                        onVideoCaptured("${name}.mp4", Uri.fromFile(file))
-                                                                    }
-                                                                }
-                                                                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                                                                    isCompressing = false
-                                                                    Log.e("CameraCaptureScreen", "Transformer error", exportException)
-                                                                    onVideoCaptured("${name}.mp4", Uri.fromFile(file))
-                                                                }
-                                                            })
-                                                            .build()
-                                                        transformer.start(editedMediaItem, compressedFile.absolutePath)
-                                                    } else {
-                                                        val savedUri = Uri.fromFile(file)
-                                                        onVideoCaptured("${name}.mp4", savedUri)
+                                                        else -> session.deliver("$name.mp4", file)
                                                     }
-                                                } else {
-                                                    Log.e("CameraCaptureScreen", "Video capture failed: ${recordEvent.error}")
                                                 }
                                             }
                                         }
-                                    }
-                                activeRecording = recording
+                                } catch (e: RuntimeException) {
+                                    file.delete()
+                                    Log.e("CameraCaptureScreen", "Cannot start recording", e)
+                                    null
+                                }
                             }
                         }
                     )
@@ -443,7 +392,7 @@ private fun CameraPreviewContent(
         
         Text(
             text = "Tap for photo, hold for video",
-            color = SharkordTheme.colors.foregroundText,
+            color = Color.White,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
         )
         
@@ -458,11 +407,117 @@ private fun CameraPreviewContent(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = SharkordTheme.colors.foregroundText)
+                    CircularProgressIndicator(color = Color.White)
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.camera_compressing), color = SharkordTheme.colors.foregroundText)
+                    Text(androidx.compose.ui.res.stringResource(com.sharkord.android.R.string.camera_compressing), color = Color.White)
                 }
             }
         }
+    }
+}
+
+private fun savePhoto(context: Context, image: ImageProxy, mirror: Boolean, session: CameraCaptureSession) {
+    val rawBitmap = image.toBitmap()
+    val rotationDegrees = image.imageInfo.rotationDegrees
+    val matrix = android.graphics.Matrix()
+    matrix.postRotate(rotationDegrees.toFloat())
+
+    // mirror front camera
+    if (mirror) {
+        matrix.postScale(-1f, 1f)
+    }
+
+    val rotatedBitmap = android.graphics.Bitmap.createBitmap(
+        rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true
+    )
+
+    val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+
+    var quality = 95
+    var compressFormat = android.graphics.Bitmap.CompressFormat.JPEG
+    var extension = "jpg"
+
+    if (SharkordClient.session.compressMedia) {
+        @Suppress("DEPRECATION")
+        compressFormat = android.graphics.Bitmap.CompressFormat.WEBP
+        extension = "webp"
+        quality = when (SharkordClient.session.mediaQuality) {
+            "High" -> 90
+            "Medium" -> 70
+            "Low" -> 50
+            else -> 70
+        }
+    }
+
+    val file = File.createTempFile("capture_", ".$extension", context.cacheDir)
+    try {
+        file.outputStream().use { stream ->
+            if (!rotatedBitmap.compress(compressFormat, quality, stream)) throw IOException("Image encoding failed")
+        }
+    } catch (e: Exception) {
+        file.delete()
+        throw e
+    }
+    session.deliver("$name.$extension", file)
+}
+
+@OptIn(UnstableApi::class)
+private fun compressVideo(
+    context: Context,
+    name: String,
+    file: File,
+    session: CameraCaptureSession,
+    onFinished: () -> Unit
+) {
+    val compressedFile = File(context.cacheDir, "compressed_" + file.name)
+    fun finish(success: Boolean) {
+        onFinished()
+        session.finishExport(name, file, compressedFile, success)
+    }
+    try {
+        val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
+        val editedMediaItem = EditedMediaItem.Builder(mediaItem).build()
+
+        val codecName = SharkordClient.session.mediaCodec
+        val mimeType = when (codecName) {
+            "AV1" -> MimeTypes.VIDEO_AV1
+            "HEVC" -> MimeTypes.VIDEO_H265
+            else -> MimeTypes.VIDEO_H264
+        }
+
+        val targetBitrate = when (SharkordClient.session.mediaQuality) {
+            "High" -> 5_000_000 // 5 Mbps
+            "Medium" -> 2_500_000 // 2.5 Mbps
+            "Low" -> 1_000_000 // 1 Mbps
+            else -> 2_500_000
+        }
+
+        val videoEncoderSettings = VideoEncoderSettings.Builder()
+            .setBitrate(targetBitrate)
+            .build()
+
+        val encoderFactory = DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(videoEncoderSettings)
+            .build()
+
+        val transformer = Transformer.Builder(context)
+            .setVideoMimeType(mimeType)
+            .setEncoderFactory(encoderFactory)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    finish(true)
+                }
+
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    Log.e("CameraCaptureScreen", "Transformer error", exportException)
+                    finish(false)
+                }
+            })
+            .build()
+        session.startExport(file, compressedFile, transformer::cancel)
+        transformer.start(editedMediaItem, compressedFile.absolutePath)
+    } catch (e: Exception) {
+        Log.e("CameraCaptureScreen", "Cannot start compression", e)
+        finish(false)
     }
 }

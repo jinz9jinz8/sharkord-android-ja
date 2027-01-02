@@ -1,9 +1,7 @@
 package com.sharkord.android.ui.settings
 
+import com.sharkord.android.ui.components.rememberCameraAvailability
 import com.sharkord.android.ui.theme.SharkordTheme
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -232,39 +229,16 @@ fun ServerGeneralTab(
     val scrollState = rememberScrollState()
     val context = LocalContext.current
     
-    var showLogoPicker by rememberSaveable { mutableStateOf(false) }
-    
-    fun uploadImage(uri: Uri) {
-        if (!showLogoPicker) return
-        viewModel.uploadServerLogo(context, uri)
-        showLogoPicker = false
-    }
-
-    val takePhoto = rememberTakePhotoLauncher(::uploadImage)
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { uploadImage(it) }
-    }
-
-    if (showLogoPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showLogoPicker = false },
-            containerColor = cardColor
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.settings_updateServerLogo), color = foregroundText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Spacer(modifier = Modifier.height(16.dp))
-                TakePhotoOption(primaryText, takePhoto)
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { galleryLauncher.launch("image/*") }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Image, contentDescription = null, tint = primaryText)
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text(stringResource(R.string.settings_chooseFromGallery), color = primaryText)
-                }
-                Spacer(modifier = Modifier.height(32.dp))
-            }
-        }
+    var imageTarget by rememberSaveable { mutableStateOf<ImageTarget?>(null) }
+    SettingsImagePicker(
+        target = imageTarget,
+        hasCamera = rememberCameraAvailability()?.hasCamera == true,
+        cardColor = cardColor,
+        foregroundText = foregroundText,
+        primaryText = primaryText,
+        onDismiss = { imageTarget = null }
+    ) { _, image ->
+        viewModel.uploadServerLogo(context, image)
     }
 
     val adminSettings = uiState.adminSettings
@@ -284,7 +258,7 @@ fun ServerGeneralTab(
                         .size(80.dp)
                         .clip(CircleShape)
                         .background(SharkordTheme.colors.cardColor)
-                        .clickable { showLogoPicker = true },
+                        .clickable { imageTarget = ImageTarget.SERVER_LOGO },
                     contentAlignment = Alignment.Center
                 ) {
                     val logoUrl = SharkordClient.currentServerLogoUrl

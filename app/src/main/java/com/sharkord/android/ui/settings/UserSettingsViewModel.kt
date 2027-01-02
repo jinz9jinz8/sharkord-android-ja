@@ -3,7 +3,6 @@ package com.sharkord.android.ui.settings
 import com.sharkord.android.ui.components.resetText
 import androidx.compose.foundation.text.input.TextFieldState
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -345,11 +344,11 @@ class UserSettingsViewModel : ViewModel() {
         SharkordClient.session.setVideoCodec(value)
     }
 
-    fun uploadAvatar(context: Context, uri: Uri) {
+    internal fun uploadAvatar(context: Context, image: SettingsImage) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSavingProfile = true, error = null, successMessage = null)
             try {
-                val fileId = uploadImage(context, uri)
+                val fileId = uploadImage(context, image)
                 if (fileId != null) {
                     val input = JsonObject().apply { addProperty("fileId", fileId) }
                     SharkordClient.webSocket.sendMutationAwait("users.changeAvatar", input)
@@ -365,11 +364,11 @@ class UserSettingsViewModel : ViewModel() {
         }
     }
 
-    fun uploadBanner(context: Context, uri: Uri) {
+    internal fun uploadBanner(context: Context, image: SettingsImage) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSavingProfile = true, error = null, successMessage = null)
             try {
-                val fileId = uploadImage(context, uri)
+                val fileId = uploadImage(context, image)
                 if (fileId != null) {
                     val input = JsonObject().apply { addProperty("fileId", fileId) }
                     SharkordClient.webSocket.sendMutationAwait("users.changeBanner", input)
@@ -385,12 +384,9 @@ class UserSettingsViewModel : ViewModel() {
         }
     }
 
-    private suspend fun uploadImage(context: Context, uri: Uri): String? {
+    private suspend fun uploadImage(context: Context, image: SettingsImage): String? {
         return try {
-            val inputStream = context.contentResolver.openInputStream(uri)
-            val bytes = inputStream?.readBytes()
-            inputStream?.close()
-
+            val bytes = image.readBytes(context)
             if (bytes != null) {
                 val serverUrl = SharkordClient.currentServerUrl ?: return null
                 val token = SharkordClient.currentToken ?: return null

@@ -1,3 +1,4 @@
 <resources>
     <string name="camera_unavailable">Cámara no disponible</string>
+    <string name="camera_permissionRequired">Permite el acceso a la cámara para hacer una foto.</string>
 </resources>

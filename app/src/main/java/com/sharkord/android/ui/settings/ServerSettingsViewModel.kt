@@ -1,7 +1,6 @@
 package com.sharkord.android.ui.settings
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -178,30 +177,16 @@ class ServerSettingsViewModel(
         }
     }
 
-    fun uploadServerLogo(context: Context, uri: Uri) {
+    internal fun uploadServerLogo(context: Context, image: SettingsImage) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                val contentResolver = context.contentResolver
-                val inputStream = contentResolver.openInputStream(uri)
-                val bytes = inputStream?.readBytes()
-                inputStream?.close()
-
+                val bytes = image.readBytes(context)
                 if (bytes == null) {
                     _uiState.value = _uiState.value.copy(isLoading = false, error = "Failed to read file")
                     return@launch
                 }
-
-                var originalName = "logo.png"
-                val cursor = contentResolver.query(uri, null, null, null, null)
-                cursor?.use {
-                    if (it.moveToFirst()) {
-                        val displayNameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (displayNameIndex != -1) {
-                            originalName = it.getString(displayNameIndex)
-                        }
-                    }
-                }
+                val originalName = image.displayName(context) ?: "logo.png"
 
                 val result = repository.uploadServerLogo(bytes, originalName)
                 if (result.isSuccess) {

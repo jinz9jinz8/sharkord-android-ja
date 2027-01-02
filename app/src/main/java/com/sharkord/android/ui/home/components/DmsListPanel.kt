@@ -48,7 +48,7 @@ fun DmsListPanel(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().background(SharkordTheme.colors.bgColor)
+        modifier = modifier.fillMaxSize().background(SharkordTheme.colors.bgColor).imePadding()
     ) {
         item(key = "dm-header") {
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {

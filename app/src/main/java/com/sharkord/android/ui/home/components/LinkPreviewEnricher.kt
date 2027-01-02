@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
@@ -143,6 +144,26 @@ object LinkPreviewEnricher {
         return result
     }
 
+    internal fun readLimitedText(body: ResponseBody): String {
+        val source = body.source()
+        val length = body.contentLength()
+        if (length < 0) {
+            // Chunked and transparently decompressed bodies have no reliable length.
+            source.request(MAX_HTML_BYTES)
+            return source.readUtf8(minOf(source.buffer.size, MAX_HTML_BYTES))
+        }
+
+        // Let Okio recycle segments as we go instead of retaining a second copy of the body.
+        val bytes = ByteArray(minOf(length, MAX_HTML_BYTES).toInt())
+        var total = 0
+        while (total < bytes.size) {
+            val count = source.read(bytes, total, bytes.size - total)
+            if (count == -1) break
+            total += count
+        }
+        return String(bytes, 0, total, Charsets.UTF_8)
+    }
+
     private fun fetchLimitedText(
         url: String,
         acceptHeader: String,
@@ -163,10 +184,9 @@ object LinkPreviewEnricher {
             } else {
                 if (contentType.isNotEmpty() && !contentType.contains("html") && !contentType.contains("xml")) return null
             }
-            val bytes = response.peekBody(MAX_HTML_BYTES).bytes()
-            if (bytes.isEmpty()) return null
-            val finalUrl = response.request.url.toString()
-            return FetchedText(String(bytes, Charsets.UTF_8), finalUrl)
+            val text = readLimitedText(response.body)
+            if (text.isEmpty()) return null
+            return FetchedText(text, response.request.url.toString())
         }
     }
 
