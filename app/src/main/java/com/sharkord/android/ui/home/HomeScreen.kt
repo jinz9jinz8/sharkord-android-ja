@@ -195,8 +195,12 @@ fun HomeScreen(
                  * @param target Voice panel offset in pixels. Zero covers the entire chat.
                  */
                 suspend fun animateVoiceChatTo(target: Float) {
+                    val channelId = uiState.selectedChannelId ?: return
                     voiceSwipeOffset.animateTo(target)
-                    viewModel.setViewingVoiceChat(target < 0f)
+                    // The selection can change on the last frame, before the reset effect runs.
+                    if (viewModel.uiState.value.selectedChannelId == channelId) {
+                        viewModel.setViewingVoiceChat(target < 0f)
+                    }
                 }
 
                 // handle screen orientation/width changes
@@ -221,7 +225,10 @@ fun HomeScreen(
                             }
                         }
                     }
-                    
+                }
+
+                // Use the same Animatable so snapTo cancels a pending chat animation on channel change.
+                LaunchedEffect(screenWidthPx, uiState.selectedChannelId) {
                     if (uiState.isViewingVoiceChat) {
                         voiceSwipeOffset.snapTo(-screenWidthPx)
                     } else {
